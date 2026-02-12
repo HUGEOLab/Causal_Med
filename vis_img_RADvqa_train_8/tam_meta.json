@@ -1,0 +1,11 @@
+{
+  "prompt_tokens": [],
+  "answer_tokens": [
+    "C",
+    "ere",
+    "bell",
+    "um"
+  ],
+  "img_dir": "vis_img_RADvqa_train_8",
+  "prompt_text": "Where is the mass? Answer in one word or a short phrase."
+}

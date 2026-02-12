@@ -675,6 +675,17 @@
                     \[ \mathbf{M}_{causal}^{(x,y)} = \mathbb{I}\left( M^{(x,y)} > \tau \cdot \max(M) \right),\quad \mathbf{M}_{causal}=1 \Rightarrow Z_{path},\; =0 \Rightarrow Z_{stru} \]
                 </div>
 
+                <h4 style="margin-top:1.5rem; color:#4a5568;"><span class="lang-zh lang-inline">TAM 交互式可视化</span><span class="lang-en lang-inline">TAM Interactive Visualization</span></h4>
+                <p><span class="lang-zh lang-inline">点击 Token 查看每个生成词的因果显著性热力图，支持 ECI 开/关对比。</span><span class="lang-en lang-inline">Click tokens to view causal attribution heatmaps per word; ECI on/off comparison supported.</span></p>
+                <div class="img-block" style="background:#1a1a1a; padding:1rem; margin-top:1rem;">
+                    <iframe src="tam_viewer.html?dir=vis_img_RADvqa_train_8" style="width:100%; height:420px; border:none; border-radius:8px;" title="TAM Viewer"></iframe>
+                    <div class="caption">
+                        <span class="lang-zh lang-inline">MedVQA 样本 "Where is the mass?"：点击蓝色 Token 查看因果归因热力图</span>
+                        <span class="lang-en lang-inline">MedVQA sample: click blue tokens for causal attribution heatmaps</span>
+                        · <a href="tam_viewer.html?dir=vis_img_RADvqa_train_8" target="_blank" rel="noopener" style="color:#63b3ed;">↗ 新窗口打开</a>
+                    </div>
+                </div>
+
                 <h3><span class="lang-zh lang-inline">模块二：结构保持的潜在反事实生成 (Structure-Preserving Latent Intervention)</span><span class="lang-en lang-inline">Module 2: Structure-Preserving Latent Intervention</span></h3>
 
                 <h4 style="margin-top:1rem; color:#4a5568;"><span class="lang-zh lang-inline">3.2.1 问题定义与潜在空间映射</span><span class="lang-en lang-inline">3.2.1 Problem Formulation & Latent Mapping</span></h4>
