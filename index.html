@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>面向医学视觉问答的因果不变性学习</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onload="document.addEventListener('DOMContentLoaded', function(){ renderMathInElement(document.body, { delimiters: [{left:'\\(', right:'\\)', display:false}, {left:'\\[', right:'\\]', display:true}], throwOnError: false }); });"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        :root {
+            --primary: #1a365d;
+            --accent: #2c5282;
+            --warm: #c53030;
+            --success: #276749;
+            --gradient-dark: linear-gradient(135deg, #1a365d 0%, #2d3748 50%, #4a5568 100%);
+            --gradient-warm: linear-gradient(135deg, #c53030 0%, #dd6b20 100%);
+            --gradient-success: linear-gradient(135deg, #276749 0%, #2f855a 100%);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Noto Serif SC', 'Georgia', serif;
+            line-height: 1.7;
+            color: #2d3748;
+            background: var(--gradient-dark);
+            min-height: 100vh;
+            padding: 2rem 1rem;
+        }
+
+        .report {
+            max-width: 1100px;
+            margin: 0 auto;
+            background: #f7fafc;
+            border-radius: 24px;
+            box-shadow: 0 25px 80px rgba(0,0,0,0.4);
+            overflow: hidden;
+        }
+
+        /* Hero Banner */
+        .hero {
+            background: var(--gradient-dark);
+            color: white;
+            padding: 3rem 3rem 3.5rem;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+        .hero::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+            opacity: 0.5;
+        }
+        .hero h1 {
+            font-size: 2.2em;
+            font-weight: 700;
+            margin-bottom: 0.8rem;
+            letter-spacing: 0.02em;
+        }
+        .hero .subtitle {
+            font-size: 1.15em;
+            opacity: 0.92;
+            max-width: 700px;
+            margin: 0 auto;
+        }
+        .hero .core-motivation {
+            margin-top: 2rem;
+            padding: 1.2rem 2rem;
+            background: rgba(255,255,255,0.12);
+            border-radius: 12px;
+            border-left: 4px solid #63b3ed;
+            text-align: left;
+        }
+        .hero .core-motivation strong { color: #90cdf4; }
+
+        .lang-toggle {
+            position: absolute;
+            top: 1.5rem;
+            right: 2rem;
+            z-index: 10;
+            font-family: inherit;
+            display: flex;
+            gap: 0.5rem;
+            background: rgba(0,0,0,0.25);
+            padding: 0.5rem 1rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            border: 2px solid rgba(255,255,255,0.4);
+        }
+        .lang-toggle button {
+            padding: 0.5rem 1.2rem;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+        .lang-toggle button.active {
+            background: #fff;
+            color: var(--primary);
+        }
+        .lang-toggle button:not(.active) {
+            background: transparent;
+            color: rgba(255,255,255,0.85);
+        }
+        .lang-toggle button:not(.active):hover {
+            background: rgba(255,255,255,0.25);
+        }
+        body.lang-en .lang-zh { display: none !important; }
+        body.lang-en .lang-en { display: block !important; }
+        body.lang-zh .lang-en { display: none !important; }
+        body.lang-zh .lang-zh { display: block !important; }
+        body.lang-en .lang-zh.lang-inline { display: none !important; }
+        body.lang-en .lang-en.lang-inline { display: inline !important; }
+        body.lang-zh .lang-en.lang-inline { display: none !important; }
+        body.lang-zh .lang-zh.lang-inline { display: inline !important; }
+
+        .content { padding: 2.5rem 3rem 3rem; }
+
+        /* Sections */
+        .section {
+            margin-bottom: 3.5rem;
+            padding: 2rem;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+            border-left: 5px solid var(--accent);
+        }
+        .section h2 {
+            font-size: 1.6em;
+            color: var(--primary);
+            margin-bottom: 1.2rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid #e2e8f0;
+        }
+        .section h3 {
+            font-size: 1.2em;
+            color: var(--accent);
+            margin-top: 1.5rem;
+            margin-bottom: 0.6rem;
+        }
+
+        .svg-causal-graph {
+            margin: 1.5rem 0;
+            padding: 1.5rem;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+            overflow-x: auto;
+        }
+        .svg-causal-graph svg {
+            max-width: 100%;
+            height: auto;
+        }
+        /* Causal Graph Diagram */
+        .causal-diagram {
+            display: flex;
+            justify-content: center;
+            gap: 3rem;
+            flex-wrap: wrap;
+            margin: 1.5rem 0;
+            padding: 2rem;
+            background: linear-gradient(135deg, #edf2f7 0%, #e2e8f0 100%);
+            border-radius: 12px;
+        }
+        .causal-node {
+            width: 120px;
+            height: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            font-weight: 600;
+            font-size: 0.95em;
+            color: white;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+        }
+        .causal-node.u { background: linear-gradient(135deg, #718096 0%, #4a5568 100%); }
+        .causal-node.v { background: linear-gradient(135deg, #3182ce 0%, #2b6cb0 100%); }
+        .causal-node.y { background: linear-gradient(135deg, #38a169 0%, #2f855a 100%); }
+        .causal-node.pa { background: linear-gradient(135deg, #dd6b20 0%, #c05621 100%); }
+        .causal-node.ch { background: linear-gradient(135deg, #805ad5 0%, #6b46c1 100%); }
+        .arrow-hint {
+            font-size: 0.85em;
+            color: #718096;
+            margin-top: 0.5rem;
+        }
+
+        /* Proposition Cards */
+        .proposition-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin: 1.5rem 0;
+        }
+        @media (max-width: 768px) { .proposition-grid { grid-template-columns: 1fr; } }
+        .prop-card {
+            padding: 1.5rem;
+            border-radius: 12px;
+            border: 2px solid;
+        }
+        .prop-card.valid {
+            background: linear-gradient(135deg, #c6f6d5 0%, #9ae6b4 100%);
+            border-color: #276749;
+        }
+        .prop-card.invalid {
+            background: linear-gradient(135deg, #fed7d7 0%, #feb2b2 100%);
+            border-color: #c53030;
+        }
+        .prop-card h4 {
+            font-size: 1.1em;
+            margin-bottom: 0.6rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .prop-card .conclusion {
+            margin-top: 1rem;
+            padding: 0.8rem;
+            background: rgba(0,0,0,0.06);
+            border-radius: 8px;
+            font-weight: 600;
+        }
+
+        /* Formula boxes */
+        .formula-box {
+            background: #f8fafc;
+            padding: 1.2rem 1.5rem;
+            border-radius: 10px;
+            margin: 1rem 0;
+            border-left: 4px solid var(--accent);
+            font-family: 'Times New Roman', serif;
+            overflow-x: auto;
+        }
+        .formula-box .label {
+            font-family: 'Noto Serif SC', serif;
+            font-size: 0.9em;
+            color: #4a5568;
+            margin-bottom: 0.5rem;
+        }
+        .formula-breakdown {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+        }
+        .formula-breakdown dt {
+            font-weight: 600;
+            color: var(--accent);
+            margin-top: 0.8rem;
+        }
+        .formula-breakdown dd { margin-left: 0; }
+
+        /* CADE vs MedVQA Comparison */
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.5rem 0;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+        }
+        .comparison-table th, .comparison-table td {
+            padding: 1rem 1.2rem;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .comparison-table th {
+            background: var(--primary);
+            color: white;
+            font-weight: 600;
+        }
+        .comparison-table tr:nth-child(even) { background: #f7fafc; }
+        .comparison-table tr:hover { background: #edf2f7; }
+
+        /* Masking Critique */
+        .critique-box {
+            background: linear-gradient(135deg, #fff5f5 0%, #fed7d7 100%);
+            border: 2px solid #fc8181;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+        }
+        .critique-box h4 { color: #c53030; margin-bottom: 0.8rem; }
+        .solution-box {
+            background: linear-gradient(135deg, #f0fff4 0%, #c6f6d5 100%);
+            border: 2px solid #68d391;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+        }
+        .solution-box h4 { color: #276749; margin-bottom: 0.8rem; }
+
+        .formula-mapping {
+            background: linear-gradient(135deg, #ebf8ff 0%, #e6fffa 100%);
+            border-radius: 12px;
+            padding: 1.2rem;
+            margin: 1rem 0;
+            border: 1px solid #90cdf4;
+        }
+        .formula-mapping h4 { color: var(--accent); margin-bottom: 0.8rem; }
+        .mapping-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 0.8rem;
+        }
+        .map-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.6rem 1rem;
+            background: white;
+            border-radius: 8px;
+            font-size: 0.95em;
+        }
+        .map-arrow {
+            color: var(--accent);
+            font-weight: bold;
+            font-size: 1.2em;
+        }
+
+        /* Flow Diagram */
+        .flow-steps {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            justify-content: center;
+            margin: 1.5rem 0;
+        }
+        .flow-step {
+            flex: 1;
+            min-width: 160px;
+            padding: 1.2rem;
+            background: white;
+            border-radius: 12px;
+            text-align: center;
+            border: 2px solid #e2e8f0;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .flow-step:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.12);
+            border-color: var(--accent);
+        }
+        .flow-step .num {
+            width: 36px;
+            height: 36px;
+            background: var(--accent);
+            color: white;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            margin-bottom: 0.6rem;
+        }
+        .flow-step h4 { font-size: 1em; color: var(--primary); }
+
+        /* Image containers */
+        .img-block {
+            margin: 1.5rem 0;
+            text-align: center;
+            padding: 1rem;
+            background: #f8fafc;
+            border-radius: 12px;
+        }
+        .img-block img {
+            max-width: 100%;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .img-block .caption {
+            margin-top: 0.8rem;
+            font-size: 0.9em;
+            color: #718096;
+        }
+
+        .key-insight {
+            background: var(--gradient-success);
+            color: white;
+            padding: 1.5rem 2rem;
+            border-radius: 12px;
+            margin: 1.5rem 0;
+            text-align: center;
+            font-weight: 600;
+            font-size: 1.05em;
+        }
+        .takeaway-list {
+            list-style: none;
+        }
+        .takeaway-list li {
+            padding: 0.8rem 1rem;
+            margin: 0.5rem 0;
+            background: #edf2f7;
+            border-radius: 8px;
+            border-left: 4px solid var(--accent);
+        }
+
+        .ref-note {
+            font-size: 0.9em;
+            color: #718096;
+            margin-top: 2rem;
+            padding-top: 1rem;
+            border-top: 1px solid #e2e8f0;
+        }
+    </style>
+</head>
+<body class="lang-zh">
+    <div class="report">
+        <header class="hero">
+            <div class="lang-toggle">
+                <button type="button" class="active" data-lang="zh" aria-label="中文">中文</button>
+                <button type="button" data-lang="en" aria-label="English">English</button>
+            </div>
+            <h1><span class="lang-zh lang-inline">面向医学视觉问答的因果不变性学习</span><span class="lang-en lang-inline">Towards Causal Invariance in Medical VQA</span></h1>
+            <p class="subtitle">
+                <span class="lang-zh lang-inline">基于因果显著图引导的反事实推理框架 (Causal-G)</span>
+                <span class="lang-en lang-inline">A Counterfactual Reasoning Framework via Causal-Guided Latent Intervention</span>
+            </p>
+            <div class="core-motivation">
+                <span class="lang-zh lang-inline">
+                    <strong>核心洞察：</strong>真正的临床推理应具备<strong>反事实一致性</strong>：「若病理特征消失、背景保持不变，诊断应翻转为健康」。我们构建<strong>定位-生成-学习</strong>闭环：用 TAM 定位病灶 → 在潜在空间做结构保持的微创手术 → 强迫模型建立正确决策边界。
+                </span>
+                <span class="lang-en lang-inline">
+                    <strong>Core Insight:</strong> True clinical reasoning requires <strong>counterfactual consistency</strong>: if pathology disappears while background stays unchanged, diagnosis should flip to healthy. We build a <strong>Localize-Generate-Learn</strong> loop: TAM for lesion localization → structure-preserving latent intervention → enforce correct decision boundaries.
+                </span>
+            </div>
+        </header>
+
+        <div class="content">
+            <!-- Section 0: 背景与动机 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">一、背景与动机 (Background & Motivation)</span><span class="lang-en lang-inline">I. Background & Motivation</span></h2>
+                <h3><span class="lang-zh lang-inline">1.1 现状：聪明反被聪明误</span><span class="lang-en lang-inline">1.1 Status Quo: Clever But Wrong</span></h3>
+                <p><span class="lang-zh lang-inline">Medical VQA 发展迅速，但现有模型普遍存在统计捷径 (Statistical Shortcuts) 而非病理机制：</span><span class="lang-en lang-inline">Medical VQA has progressed rapidly, but models tend to learn statistical shortcuts rather than pathological mechanisms:</span></p>
+                <ul style="margin: 1rem 0 1rem 1.5rem;">
+                    <li><strong><span class="lang-zh lang-inline">语言捷径：</span><span class="lang-en lang-inline">Language shortcuts:</span></strong> <span class="lang-zh lang-inline">看到 "Is there..." 就猜 "Yes"</span><span class="lang-en lang-inline">Seeing "Is there..." leads to guessing "Yes"</span></li>
+                    <li><strong><span class="lang-zh lang-inline">视觉捷径（新）：</span><span class="lang-en lang-inline">Visual shortcuts (new):</span></strong> <span class="lang-zh lang-inline">看到「插管/电极」就猜「重症/肺炎」，忽略了真正的病灶</span><span class="lang-en lang-inline">Seeing tubes/electrodes triggers guesses of critical/pneumonia, ignoring true lesions</span></li>
+                </ul>
+                <h3><span class="lang-zh lang-inline">1.2 现有方法的局限性</span><span class="lang-en lang-inline">1.2 Limitations of Existing Methods</span></h3>
+                <ul style="margin: 1rem 0 1rem 1.5rem;">
+                    <li><strong><span class="lang-zh lang-inline">文本去偏：</span><span class="lang-en lang-inline">Text debiasing:</span></strong> <span class="lang-zh lang-inline">只解决语言端，忽略视觉端混淆因子</span><span class="lang-en lang-inline">Addresses language only, ignores visual confounders</span></li>
+                    <li><strong><span class="lang-zh lang-inline">基于遮挡 (Masking) 的视觉验证：</span><span class="lang-en lang-inline">Masking-based visual verification:</span></strong>
+                        <ul style="margin: 0.5rem 0 0 1rem;">
+                            <li><strong><span class="lang-zh lang-inline">OOD 问题：</span><span class="lang-en lang-inline">OOD issue:</span></strong> <span class="lang-zh lang-inline">挖成黑色方块，破坏图像流形，输出不可靠</span><span class="lang-en lang-inline">Black patches break image manifold, unreliable outputs</span></li>
+                            <li><strong><span class="lang-zh lang-inline">纠缠问题：</span><span class="lang-en lang-inline">Entanglement:</span></strong> <span class="lang-zh lang-inline">简单挖空同时去掉病灶与解剖结构，无法证明模型是看懂病还是没看见肺</span><span class="lang-en lang-inline">Naive masking removes both lesion and anatomy—cannot distinguish if model understood disease or simply lost lung context</span></li>
+                        </ul>
+                    </li>
+                </ul>
+                <h3><span class="lang-zh lang-inline">1.3 核心洞察：反事实一致性</span><span class="lang-en lang-inline">1.3 Core Insight: Counterfactual Consistency</span></h3>
+                <div class="key-insight">
+                    <span class="lang-zh lang-inline">真正的临床推理应具备<strong>反事实一致性</strong>：「如果病人的病理特征（如白斑）消失了，而骨骼、设备、背景保持不变，医生的诊断应立刻翻转为「健康」。」</span>
+                    <span class="lang-en lang-inline">True clinical reasoning requires <strong>counterfactual consistency</strong>: if pathology (e.g., ground-glass opacity) disappears while bones, devices, and background remain unchanged, diagnosis should flip to "healthy."</span>
+                </div>
+                <h3><span class="lang-zh lang-inline">1.4 解决方案：定位-生成-学习闭环</span><span class="lang-en lang-inline">1.4 Solution: Localize-Generate-Learn Loop</span></h3>
+                <div class="flow-steps">
+                    <div class="flow-step">
+                        <div class="num">1</div>
+                        <h4><span class="lang-zh lang-inline">定位 (Where)</span><span class="lang-en lang-inline">Localize</span></h4>
+                        <p style="font-size:0.9em;"><span class="lang-zh lang-inline">用 TAM 剔除语言干扰，精准找病理区域</span><span class="lang-en lang-inline">TAM removes language bias, localizes pathology</span></p>
+                    </div>
+                    <div class="flow-step">
+                        <div class="num">2</div>
+                        <h4><span class="lang-zh lang-inline">生成 (How)</span><span class="lang-en lang-inline">Generate</span></h4>
+                        <p style="font-size:0.9em;"><span class="lang-zh lang-inline">在潜在空间做微创手术，去病灶、锁背景</span><span class="lang-en lang-inline">Latent intervention: remove lesion, lock background</span></p>
+                    </div>
+                    <div class="flow-step">
+                        <div class="num">3</div>
+                        <h4><span class="lang-zh lang-inline">学习 (Learn)</span><span class="lang-en lang-inline">Learn</span></h4>
+                        <p style="font-size:0.9em;"><span class="lang-zh lang-inline">强迫模型在原图与反事实图间建正确边界</span><span class="lang-en lang-inline">Enforce correct decision boundary</span></p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section 0.5: Preliminaries & SCM -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">二、预备知识与问题定义 (Preliminaries & Problem Formulation)</span><span class="lang-en lang-inline">II. Preliminaries & Problem Formulation</span></h2>
+                <h3><span class="lang-zh lang-inline">2.1 结构因果模型 (SCM)</span><span class="lang-en lang-inline">2.1 Structural Causal Model</span></h3>
+                <p><span class="lang-zh lang-inline">将医学 VQA 建模为 4 元组 \(\mathcal{M} = \langle \mathbf{U}, \mathbf{V}, \mathbf{F}, P(\mathbf{U}) \rangle\)：</span><span class="lang-en lang-inline">We model Medical VQA as \(\mathcal{M} = \langle \mathbf{U}, \mathbf{V}, \mathbf{F}, P(\mathbf{U}) \rangle\):</span></p>
+                <ul style="margin: 1rem 0 1rem 1.5rem;">
+                    <li><strong><span class="lang-zh lang-inline">潜变量 \(\mathbf{U}\)：</span><span class="lang-en lang-inline">Latent variables:</span></strong>
+                        <ul style="margin: 0.3rem 0 0 1rem;">
+                            <li>\(Z_{path}\)：<span class="lang-zh lang-inline">病理特征（肺实变、结节）—— 因 (Cause)</span><span class="lang-en lang-inline">Pathology (consolidation, nodules)</span></li>
+                            <li>\(Z_{stru}\)：<span class="lang-zh lang-inline">解剖结构与背景（肋骨、心脏、插管）—— 环境 (Context)</span><span class="lang-en lang-inline">Anatomy & background</span></li>
+                            <li>\(Z_{lang}\)：<span class="lang-zh lang-inline">问题的语言特征</span><span class="lang-en lang-inline">Question language features</span></li>
+                        </ul>
+                    </li>
+                    <li><strong><span class="lang-zh lang-inline">观测变量 \(\mathbf{V}\)：</span><span class="lang-en lang-inline">Endogenous variables:</span></strong> \(I\) <span class="lang-zh lang-inline">（图像）</span><span class="lang-en lang-inline">(image)</span>, \(Q\) <span class="lang-zh lang-inline">（问题）</span><span class="lang-en lang-inline">(question)</span>, \(A\) <span class="lang-zh lang-inline">（答案）</span><span class="lang-en lang-inline">(answer)</span></li>
+                    <li><strong><span class="lang-zh lang-inline">生成关系：</span><span class="lang-en lang-inline">Generation:</span></strong> \(I = G(Z_{path}, Z_{stru})\)</li>
+                    <li><strong><span class="lang-zh lang-inline">真实因果机制：</span><span class="lang-en lang-inline">Ground-truth mechanism:</span></strong> \(A \leftarrow f(Z_{path}, Q)\) <span class="lang-zh lang-inline">（答案只应由病理和问题决定）</span><span class="lang-en lang-inline">(Answer depends only on pathology and question)</span></li>
+                </ul>
+                <div class="critique-box">
+                    <p><strong><span class="lang-zh lang-inline">虚假相关 (Spurious Correlation)：</span><span class="lang-en lang-inline">Spurious correlation:</span></strong> <span class="lang-zh lang-inline">训练集中 \(P(Z_{path} | Z_{stru}) \neq P(Z_{path})\)（如插管常伴重症），导致模型错误学到 \(A \leftarrow f'(Z_{stru}, Q)\)。</span><span class="lang-en lang-inline">In training, \(P(Z_{path} | Z_{stru}) \neq P(Z_{path})\) (e.g., tubes often co-occur with critical cases), so the model wrongly learns \(A \leftarrow f'(Z_{stru}, Q)\).</span></p>
+                </div>
+                <h3><span class="lang-zh lang-inline">2.2 目标</span><span class="lang-en lang-inline">2.2 Objective</span></h3>
+                <p><span class="lang-zh lang-inline">学习 \(P_\theta(A|I,Q)\) 逼近真实因果机制。需模拟干预分布：</span><span class="lang-en lang-inline">Learn \(P_\theta(A|I,Q)\) to approximate the true causal mechanism. We simulate the intervention distribution:</span></p>
+                <div class="formula-box">
+                    \[ P(A \mid do(Z_{path}=\emptyset), Z_{stru}, Q) \]
+                </div>
+                <p><span class="lang-zh lang-inline">即：强制去掉病理，保留解剖结构，观察预测是否改变。</span><span class="lang-en lang-inline">I.e., remove pathology while keeping anatomy, and observe whether the prediction changes.</span></p>
+
+                <h3><span class="lang-zh lang-inline">2.3 因果图：Where to Attack?</span><span class="lang-en lang-inline">2.3 Causal Graph: Where to Attack?</span></h3>
+                <p style="margin-bottom: 1.2rem;"><span class="lang-zh lang-inline">\(Y\) 的邻居分为 \(Pa_Y\)（父/因）、\(Ch_Y\)（子/果）、\(Spouse\)。我们需攻击 \(Pa_Y \equiv Z_{path}\) 才能得到有效反事实。</span><span class="lang-en lang-inline">\(Y\)'s neighbors: \(Pa_Y\) (parent/cause), \(Ch_Y\) (child/effect), \(Spouse\). We must attack \(Pa_Y \equiv Z_{path}\) for valid counterfactuals.</span></p>
+                <div class="svg-causal-graph">
+                    <svg viewBox="0 0 720 250" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <marker id="arr" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                                <polygon points="0 0, 8 3, 0 6" fill="#5a6c7d"/>
+                            </marker>
+                            <marker id="arr-ok" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                                <polygon points="0 0, 8 3, 0 6" fill="#2d6a4f"/>
+                            </marker>
+                            <marker id="arr-no" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                                <polygon points="0 0, 8 3, 0 6" fill="#9d0208"/>
+                            </marker>
+                            <linearGradient id="gU" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#5a6c7d"/>
+                                <stop offset="100%" style="stop-color:#3d4f5f"/>
+                            </linearGradient>
+                            <linearGradient id="gPa" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#e85d04"/>
+                                <stop offset="100%" style="stop-color:#dc2f02"/>
+                            </linearGradient>
+                            <linearGradient id="gI" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#4361ee"/>
+                                <stop offset="100%" style="stop-color:#3a56d4"/>
+                            </linearGradient>
+                            <linearGradient id="gY" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#2d6a4f"/>
+                                <stop offset="100%" style="stop-color:#1b4332"/>
+                            </linearGradient>
+                            <linearGradient id="gCh" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#6c6c7d"/>
+                                <stop offset="100%" style="stop-color:#4a4a5a"/>
+                            </linearGradient>
+                            <filter id="soft" x="-15%" y="-15%" width="130%" height="130%">
+                                <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#333" flood-opacity="0.15"/>
+                            </filter>
+                        </defs>
+                        <!-- Arrows -->
+                        <path d="M 110 110 L 400 110" stroke="#5a6c7d" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+                        <path d="M 240 105 Q 320 60 400 110" stroke="#2d6a4f" stroke-width="2.5" fill="none" marker-end="url(#arr-ok)"/>
+                        <path d="M 530 110 L 610 75" stroke="#2d6a4f" stroke-width="2.5" fill="none" marker-end="url(#arr-ok)"/>
+                        <path d="M 657 100 L 660 180" stroke="#9d0208" stroke-width="2" stroke-dasharray="6 4" fill="none" marker-end="url(#arr-no)"/>
+                        <!-- Nodes -->
+                        <rect x="40" y="85" width="70" height="50" rx="10" fill="url(#gU)" filter="url(#soft)"/>
+                        <text x="75" y="108" text-anchor="middle" fill="white" font-size="18" font-weight="bold">U</text>
+                        <text class="lang-zh" x="75" y="123" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="10">外生/隐变量</text>
+                        <text class="lang-en" x="75" y="123" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="9">Exogenous</text>
+                        <!-- Pa_Y with badge -->
+                        <rect x="170" y="35" width="140" height="70" rx="12" fill="url(#gPa)" filter="url(#soft)"/>
+                        <rect x="175" y="40" width="55" height="22" rx="6" fill="rgba(255,255,255,0.3)"/>
+                        <text class="lang-zh" x="202" y="55" text-anchor="middle" fill="white" font-size="11" font-weight="bold">✓ 攻击这里</text>
+                        <text class="lang-en" x="202" y="55" text-anchor="middle" fill="white" font-size="10" font-weight="bold">✓ Attack Here</text>
+                        <text x="240" y="70" text-anchor="middle" fill="white" font-size="16" font-weight="bold">Pa_Y</text>
+                        <text class="lang-zh" x="240" y="88" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="11">病理 (Z_path)</text>
+                        <text class="lang-en" x="240" y="88" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="10">Pathology (Z_path)</text>
+                        <!-- I (Image) -->
+                        <rect x="400" y="85" width="130" height="50" rx="10" fill="url(#gI)" filter="url(#soft)"/>
+                        <text x="465" y="108" text-anchor="middle" fill="white" font-size="16" font-weight="bold">I (Image)</text>
+                        <text class="lang-zh" x="465" y="123" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="10">X = G(Z_path, Z_stru)</text>
+                        <text class="lang-en" x="465" y="123" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="9">X = G(Z_path, Z_stru)</text>
+                        <!-- Y -->
+                        <rect x="610" y="50" width="95" height="50" rx="10" fill="url(#gY)" filter="url(#soft)"/>
+                        <text x="657" y="78" text-anchor="middle" fill="white" font-size="18" font-weight="bold">Y</text>
+                        <text class="lang-zh" x="657" y="93" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="10">答案 A</text>
+                        <text class="lang-en" x="657" y="93" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="9">Answer A</text>
+                        <!-- Ch_Y with badge -->
+                        <rect x="615" y="180" width="90" height="55" rx="10" fill="url(#gCh)" filter="url(#soft)"/>
+                        <rect x="620" y="185" width="55" height="20" rx="6" fill="rgba(255,200,200,0.4)"/>
+                        <text class="lang-zh" x="647" y="199" text-anchor="middle" fill="#ff6b6b" font-size="10" font-weight="bold">✗ 无效</text>
+                        <text class="lang-en" x="647" y="199" text-anchor="middle" fill="#ff6b6b" font-size="9" font-weight="bold">✗ Ineffective</text>
+                        <text x="660" y="218" text-anchor="middle" fill="white" font-size="14" font-weight="bold">Ch_Y</text>
+                        <text class="lang-zh" x="660" y="232" text-anchor="middle" fill="rgba(255,255,255,0.9)" font-size="9">结果变量</text>
+                        <text class="lang-en" x="660" y="232" text-anchor="middle" fill="rgba(255,255,255,0.9)" font-size="8">Outcome</text>
+                    </svg>
+                </div>
+
+                <p style="margin-top: 1.2rem;"><span class="lang-zh lang-inline">传统对抗攻击在<strong>像素空间</strong>干预 \(X\)；CADE 指出须攻击<strong>潜在变量</strong>。下图两命题阐明有效 vs 无效干预：</span><span class="lang-en lang-inline">Traditional attacks intervene on \(X\) in pixel space; CADE shows we must attack <strong>latent variables</strong>. The two propositions below clarify valid vs ineffective intervention:</span></p>
+
+                <div class="proposition-grid">
+                    <div class="prop-card valid">
+                        <div class="lang-zh">
+                            <h4>✓ Proposition 1：攻击父节点 \(Pa_Y\)</h4>
+                            <p><strong>定义：</strong> \(Pa_Y\) 是 \(Y\) 的直接原因（如「病毒感染」）。</p>
+                            <p><strong>逻辑：</strong> 干预 \(Pa_Y\) 后，根据 \(Y = f(Pa_Y, \dots)\)，\(Y\) 必然变化。</p>
+                            <div class="conclusion">→ 有效反事实，物理世界中真实存在</div>
+                        </div>
+                        <div class="lang-en">
+                            <h4>✓ Proposition 1: Attack Parent \(Pa_Y\)</h4>
+                            <p><strong>Def:</strong> \(Pa_Y\) is the direct cause of \(Y\) (e.g., viral infection).</p>
+                            <p><strong>Logic:</strong> After intervening on \(Pa_Y\), by \(Y = f(Pa_Y, \dots)\), \(Y\) must change.</p>
+                            <div class="conclusion">→ Valid Counterfactuals, physically real</div>
+                        </div>
+                    </div>
+                    <div class="prop-card invalid">
+                        <div class="lang-zh">
+                            <h4>✗ Proposition 2：攻击子节点 \(Ch_Y\)</h4>
+                            <p><strong>定义：</strong> \(Ch_Y\) 是 \(Y\) 的结果（如 \(Y\)=下雨 → \(Ch_Y\)=地面湿）。</p>
+                            <p><strong>逻辑：</strong> 只干预 \(Ch_Y\)（如吹干地面）不改变 \(Y\)（雨还在下）。</p>
+                            <div class="conclusion">→ 虚假对抗，\(Y\) 未变</div>
+                        </div>
+                        <div class="lang-en">
+                            <h4>✗ Proposition 2: Attack Child \(Ch_Y\)</h4>
+                            <p><strong>Def:</strong> \(Ch_Y\) is the effect of \(Y\) (e.g., \(Y\)=rain → \(Ch_Y\)=wet ground).</p>
+                            <p><strong>Logic:</strong> Intervening only on \(Ch_Y\) (e.g., dry ground) doesn't change \(Y\).</p>
+                            <div class="conclusion">→ Spurious Adversarial, \(Y\) unchanged</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="key-insight">
+                    <span class="lang-zh lang-inline">💡 在 MedVQA 中，我们要做的是 Proposition 1：找到 \(Y\) 的父节点（病理特征），干预它。若干预成功 → \(Y\) 必须变 → 因果验证有效。</span>
+                    <span class="lang-en lang-inline">💡 In MedVQA, we implement Proposition 1: find \(Y\)'s parents (pathological features) and intervene. If successful → \(Y\) must change → causal verification valid.</span>
+                </div>
+            </section>
+
+            <!-- Section 3: Causal-G 方法论 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">三、方法论：Causal-G 框架 (Methodology)</span><span class="lang-en lang-inline">III. Methodology: Causal-G Framework</span></h2>
+                <p><span class="lang-zh lang-inline">Causal-G (Causal-Guided Generative Reasoning) 包含三个模块：</span><span class="lang-en lang-inline">Causal-G contains three modules:</span></p>
+
+                <h3><span class="lang-zh lang-inline">模块一：因果显著性定位 (Causal Localization) — "Where to Attack"</span><span class="lang-en lang-inline">Module 1: Causal Localization</span></h3>
+
+                <div class="formula-box" style="background:#f0f9ff; border-left-color:#0ea5e9;">
+                    <div class="label"><span class="lang-zh lang-inline">符号定义 (Notation & Definition)</span><span class="lang-en lang-inline">Notation & Definition</span></div>
+                    <table class="comparison-table" style="font-size:0.9em;">
+                        <thead>
+                            <tr><th><span class="lang-zh lang-inline">符号</span><span class="lang-en lang-inline">Symbol</span></th><th><span class="lang-zh lang-inline">定义域</span><span class="lang-en lang-inline">Domain</span></th><th><span class="lang-zh lang-inline">物理/数学含义</span><span class="lang-en lang-inline">Meaning</span></th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>\(\mathcal{M}\)</td><td>Function</td><td><span class="lang-zh lang-inline">VQA 模型主干，输出 Logits</span><span class="lang-en lang-inline">VQA backbone, outputs Logits</span></td></tr>
+                            <tr><td>\(A\)</td><td>Token</td><td><span class="lang-zh lang-inline">目标答案（如 "Pneumonia"）</span><span class="lang-en lang-inline">Target answer (e.g. "Pneumonia")</span></td></tr>
+                            <tr><td>\(V\)</td><td>\(\mathbb{R}^{N \times d}\)</td><td><span class="lang-zh lang-inline">视觉特征 \(V=\{v_1,\ldots,v_N\}\)，\(v_i\) 为第 \(i\) 个 Patch 的特征向量</span><span class="lang-en lang-inline">Visual features; \(v_i\) is patch \(i\)'s feature vector</span></td></tr>
+                            <tr><td>\(V_{\setminus i}\)</td><td>\(\mathbb{R}^{N \times d}\)</td><td><span class="lang-zh lang-inline">将第 \(i\) 个 Patch 置零或均值后的 \(V\)</span><span class="lang-en lang-inline">\(V\) with patch \(i\) masked</span></td></tr>
+                            <tr><td>\(Q\)</td><td>Sequence</td><td><span class="lang-zh lang-inline">输入的文本问题</span><span class="lang-en lang-inline">Input question text</span></td></tr>
+                            <tr><td>\(\emptyset\)</td><td>Tensor</td><td><span class="lang-zh lang-inline">空干预：视觉端为全黑图像（零张量），文本端为空字符串</span><span class="lang-en lang-inline">Null intervention: black image (vision) or empty string (text)</span></td></tr>
+                            <tr><td>\(S(\cdot)\)</td><td>Scalar</td><td><span class="lang-zh lang-inline">Logit 评分函数</span><span class="lang-en lang-inline">Logit score function</span></td></tr>
+                            <tr><td>\(do(\cdot)\)</td><td>Operator</td><td><span class="lang-zh lang-inline">因果干预算子：\(do(X{=}x)\) 强制将 \(X\) 设为 \(x\)，切断其父节点因果路径</span><span class="lang-en lang-inline">Causal intervention: \(do(X{=}x)\) sets \(X\) to \(x\), severs parent paths</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <p><span class="lang-zh lang-inline"><strong>为什么去混淆？</strong>在 SCM 中，观测 Logit \(S(A|V,Q)\) 由两条路径贡献：</span><span class="lang-en lang-inline"><strong>Why de-confounding?</strong> In SCM, \(S(A|V,Q)\) aggregates two paths:</span></p>
+                <ul style="margin: 0.8rem 0 1rem 1.5rem;">
+                    <li><strong>视觉因果路径 (Causal)</strong> \(V \to A\)：<span class="lang-zh lang-inline">病理区域真正驱动答案</span><span class="lang-en lang-inline">Pathology drives answer</span></li>
+                    <li><strong>语言捷径路径 (Shortcut)</strong> \(Q \to A\)：<span class="lang-zh lang-inline">问题关键词（如 "Lung"）引发 Attention 自动高亮肺部，即使用户无病</span><span class="lang-en lang-inline">Question keywords trigger spurious highlighting</span></li>
+                </ul>
+                <p><span class="lang-zh lang-inline">Grad-CAM 的 \(\partial S / \partial V\) 混入了 \(Q\) 对 \(V\) 的上下文偏置。需计算视觉的<strong>净贡献</strong>（Natural Direct Effect 的近似）。</span><span class="lang-en lang-inline">Grad-CAM's \(\partial S / \partial V\) conflates contextual bias from \(Q\). We need the visual <strong>net contribution</strong> (NDE approximation).</span></p>
+
+                <div class="formula-box">
+                    <div class="label"><span class="lang-zh lang-inline">因果归因分数 \(\mathcal{C}_i\)（修正后的严谨公式）</span><span class="lang-en lang-inline">Causal attribution score (rigorous formula)</span></div>
+                    \[ \mathcal{C}_i = \text{ReLU}\left( \underbrace{\big[S(A \mid V, Q) - S(A \mid V_{\setminus i}, Q)\big]}_{\Delta_{\text{total}}: \text{marginal visual contribution}} - \gamma \cdot \underbrace{\text{ReLU}\big(S(A \mid \emptyset_{img}, Q)\big)}_{\text{language shortcut penalty}} \right) \]
+                </div>
+                <div class="formula-breakdown">
+                    <dl>
+                        <dt>\(\Delta_{\text{total}}\)</dt>
+                        <dd><span class="lang-zh lang-inline">遮挡 Patch \(i\) 后 Logit 下降量（Occlusion Sensitivity）。表示「拿掉这块区域，预测会掉多少」。</span><span class="lang-en lang-inline">Drop in logit when patch \(i\) is masked—standard occlusion sensitivity.</span></dd>
+                        <dt>\(\gamma \cdot \text{ReLU}(S(A|\emptyset_{img}, Q))\)</dt>
+                        <dd><span class="lang-zh lang-inline">若「闭眼瞎猜」置信度已很高（语言捷径题，如 "Is this a chest X-ray?"），则惩罚所有视觉贡献，降低假阳性。若需看图才能答（如 "Where is the nodule?"），该项小，保留真实视觉贡献。</span><span class="lang-en lang-inline">Penalizes visual contributions when language shortcut alone yields high confidence; preserves them for visual-dependent questions.</span></dd>
+                    </dl>
+                </div>
+
+                <p><span class="lang-zh lang-inline">将 \(\mathcal{C}_i\) 上采样至图像尺寸，经动态阈值得二值因果掩码：</span><span class="lang-en lang-inline">Upsample \(\mathcal{C}_i\) to image size; threshold to obtain binary causal mask:</span></p>
+                <div class="formula-box">
+                    \[ \mathbf{M}_{causal}^{(x,y)} = \mathbb{I}\left( M^{(x,y)} > \tau \cdot \max(M) \right),\quad \mathbf{M}_{causal}=1 \Rightarrow Z_{path},\; =0 \Rightarrow Z_{stru} \]
+                </div>
+
+                <h3><span class="lang-zh lang-inline">模块二：结构保持的潜在反事实生成 (Structure-Preserving Latent Intervention)</span><span class="lang-en lang-inline">Module 2: Structure-Preserving Latent Intervention</span></h3>
+
+                <h4 style="margin-top:1rem; color:#4a5568;"><span class="lang-zh lang-inline">3.2.1 问题定义与潜在空间映射</span><span class="lang-en lang-inline">3.2.1 Problem Formulation & Latent Mapping</span></h4>
+                <p><span class="lang-zh lang-inline">为克服像素级 Masking 带来的分布外（OOD）伪影，我们将干预从像素空间 \(\mathcal{X}\) 提升至语义潜在空间 \(\mathcal{Z}\)。采用预训练 LDM 的编码器 \(\mathcal{E}\)、解码器 \(\mathcal{D}\)：</span><span class="lang-en lang-inline">To avoid OOD artifacts from pixel masking, we lift intervention to latent space \(\mathcal{Z}\). With LDM encoder \(\mathcal{E}\), decoder \(\mathcal{D}\):</span></p>
+                <div class="formula-box">
+                    \[ z_0 = \mathcal{E}(I) \in \mathbb{R}^{h \times w \times c},\quad I_{cf} = \mathcal{D}(z_0 + \delta) \]
+                </div>
+                <p><span class="lang-zh lang-inline">其中 \(h, w\) 为下采样分辨率（如 \(H/8, W/8\)）。目标：寻找加性扰动 \(\delta\) 使得 \(I_{cf}\) 满足反事实条件（健康）。</span><span class="lang-en lang-inline">\(h,w\) are downsampled spatial size (e.g. \(H/8\)). Goal: find \(\delta\) s.t. \(I_{cf}\) is counterfactually healthy.</span></p>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.2.2 优化目标</span><span class="lang-en lang-inline">3.2.2 Optimization Objective</span></h4>
+                <div class="formula-box">
+                    \[ \delta^* = \arg\min_{\delta} \mathcal{J}(\delta),\quad \mathcal{J}(\delta) = \mathcal{L}_{ver} + \lambda_{stru}\mathcal{L}_{stru} + \lambda_{reg}\mathcal{L}_{reg} + \lambda_{manifold}\mathcal{L}_{manifold} \]
+                </div>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.2.3 各项公式推导</span><span class="lang-en lang-inline">3.2.3 Term-by-Term Derivation</span></h4>
+                <div class="formula-breakdown">
+                    <dl>
+                        <dt>(1) \(\mathcal{L}_{ver}\) — <span class="lang-zh lang-inline">反事实验证（Causal Flip）</span><span class="lang-en lang-inline">Counterfactual verification</span></dt>
+                        <dd>
+                            <div class="formula-box" style="margin:0.5rem 0; padding:0.8rem;">
+                                \[ \mathcal{L}_{ver}(\delta) = -\sum_{k=1}^{K} \mathbb{I}(k = y_{cf}) \log P_{\mathcal{F}}\left(y_k \mid \mathcal{D}(z_0 + \delta), Q\right) \]
+                            </div>
+                            <p><span class="lang-zh lang-inline">标准交叉熵形式。\(y_{cf}\) 为目标反事实答案（"No"/"Healthy"）。物理意义：驱动 \(z\) 跨越决策边界，从病理域进入健康域。</span><span class="lang-en lang-inline">Cross-entropy form. Drives \(z\) across decision boundary to healthy domain.</span></p>
+                        </dd>
+                        <dt>(2) \(\mathcal{L}_{stru}\) — <span class="lang-zh lang-inline">结构锁定（Anatomical Structure Locking）</span><span class="lang-en lang-inline">Structure locking</span></dt>
+                        <dd>
+                            <p><span class="lang-zh lang-inline">将 TAM 掩码 \(\mathbf{M}_{causal}\) 从像素空间下采样至潜在空间：</span><span class="lang-en lang-inline">Downsample TAM mask to latent space:</span></p>
+                            <div class="formula-box" style="margin:0.5rem 0; padding:0.8rem;">
+                                \[ \mathbf{M}_{z} = \text{Threshold}\big(\downarrow(\mathbf{M}_{causal})\big) \in \{0,1\}^{h \times w},\quad \mathcal{L}_{stru}(\delta) = \left\| (\mathbf{1} - \mathbf{M}_{z}) \odot \delta \right\|_F^2 \]
+                            </div>
+                            <p><span class="lang-zh lang-inline">Frobenius 范数。在非因果区域（背景）强迫 \(\delta \to 0\)，保证 \(z_{cf}\) 的背景与 \(z_0\) 一致。</span><span class="lang-en lang-inline">Frobenius norm. Forces \(\delta \approx 0\) in background.</span></p>
+                        </dd>
+                        <dt>(3) \(\mathcal{L}_{reg}\) — <span class="lang-zh lang-inline">最小干预正则化</span><span class="lang-en lang-inline">Minimal intervention</span></dt>
+                        <dd>
+                            <div class="formula-box" style="margin:0.5rem 0; padding:0.8rem;">
+                                \[ \mathcal{L}_{reg}(\delta) = \left\| \mathbf{M}_{z} \odot \delta \right\|_F^2 \]
+                            </div>
+                            <p><span class="lang-zh lang-inline">遵循因果推断的最小干预原则。惩罚前景过大扰动，防止"涂抹"或高斯噪声欺骗分类器；实现"微创手术"。</span><span class="lang-en lang-inline">Principle of minimal change—penalizes excessive foreground perturbation.</span></p>
+                        </dd>
+                        <dt>(4) \(\mathcal{L}_{manifold}\) — <span class="lang-zh lang-inline">流形一致性约束</span><span class="lang-en lang-inline">Manifold consistency</span></dt>
+                        <dd>
+                            <p><span class="lang-zh lang-inline">利用 LDM 去噪网络 \(\epsilon_\theta\) 作为流形判别器，采用去噪分数匹配损失：</span><span class="lang-en lang-inline">Use LDM denoising U-Net \(\epsilon_\theta\) as manifold discriminator:</span></p>
+                            <div class="formula-box" style="margin:0.5rem 0; padding:0.8rem;">
+                                \[ \mathcal{L}_{manifold}(\delta) \approx \left\| \epsilon_\theta(z_0 + \delta, t=0) \right\|_2^2 \]
+                            </div>
+                            <p><span class="lang-zh lang-inline">若 \(z_0{+}\delta\) 在真实流形上，\(\epsilon \approx 0\)；若含对抗噪声，\(\epsilon\) 增大。该项充当自适应图像先验，迫使 \(\delta\) 在自然图像流形上游走。</span><span class="lang-en lang-inline">If on manifold, \(\epsilon \approx 0\); if adversarial noise, \(\epsilon\) grows. Adaptive image prior.</span></p>
+                        </dd>
+                    </dl>
+                </div>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.2.4 优化算法</span><span class="lang-en lang-inline">3.2.4 Optimization Algorithm</span></h4>
+                <p><span class="lang-zh lang-inline">\(\mathcal{L}_{ver}\) 与 \(\mathcal{L}_{manifold}\) 分别涉及冻结的 VQA 与扩散 U-Net 的梯度。采用 PGD 迭代求解：</span><span class="lang-en lang-inline">PGD with frozen VQA and diffusion U-Net:</span></p>
+                <div class="formula-box">
+                    \[ \delta^{(0)} = \mathbf{0},\quad \delta^{(k+1)} = \delta^{(k)} - \eta \cdot \nabla_\delta \mathcal{J}(\delta^{(k)}) \]
+                </div>
+                <p><span class="lang-zh lang-inline">迭代使潜在编码逐渐跨过「健康」决策边界，同时满足 \(\mathcal{L}_{stru}\) 的解剖约束与 \(\mathcal{L}_{manifold}\) 的流形约束。</span><span class="lang-en lang-inline">Latent gradually crosses healthy decision boundary while adhering to anatomical and manifold constraints.</span></p>
+
+                <h3><span class="lang-zh lang-inline">3.3 模块三：因果对齐学习 (Causal Alignment Learning) — "Training Strategy"</span><span class="lang-en lang-inline">3.3 Module 3: Causal Alignment Learning</span></h3>
+
+                <h4 style="margin-top:1rem; color:#4a5568;"><span class="lang-zh lang-inline">动机 (Motivation)</span><span class="lang-en lang-inline">Motivation</span></h4>
+                <p><span class="lang-zh lang-inline">仅仅生成反事实样本不够。若 VQA 仍依赖虚假相关（如「插管=重症」），面对去除病灶但保留插管的 \(I_{cf}\) 时，仍会错误高置信预测「有病」。本模块通过显式因果约束，迫使决策边界与<strong>病理语义</strong>对齐，而非与<strong>背景环境</strong>对齐。</span><span class="lang-en lang-inline">Generating counterfactuals alone is insufficient. If VQA still relies on spurious correlations (e.g., tubes→critical), it will wrongly predict "disease" on \(I_{cf}\). We force the decision boundary to align with pathology, not context.</span></p>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.3.1 因果三元组构建</span><span class="lang-en lang-inline">3.3.1 Causal Triplet Construction</span></h4>
+                <p><span class="lang-zh lang-inline">对每个样本 \((I, Q, A_{gt})\)，用前述模块生成 \(I_{cf}\)，构建因果三元组：</span><span class="lang-en lang-inline">For each \((I, Q, A_{gt})\), generate \(I_{cf}\) and build triplet:</span></p>
+                <div class="formula-box">
+                    \[ \mathcal{T} = \big\{ (I, Q), (I_{cf}, Q), A_{gt} \big\} \]
+                </div>
+                <ul style="margin: 0.5rem 0 1rem 1.5rem; font-size:0.95em;">
+                    <li>\(I\)：<span class="lang-zh lang-inline">原图（含 \(Z_{path}\) 与 \(Z_{stru}\)）</span><span class="lang-en lang-inline">Original image</span></li>
+                    <li>\(I_{cf}\)：<span class="lang-zh lang-inline">反事实图（移除 \(Z_{path}\)，保留 \(Z_{stru}\)）</span><span class="lang-en lang-inline">Counterfactual (lesion removed, background kept)</span></li>
+                    <li>\(A_{gt}\)：<span class="lang-zh lang-inline">正确答案（如 "Pneumonia"）</span><span class="lang-en lang-inline">Ground-truth answer</span></li>
+                </ul>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.3.2 优化目标</span><span class="lang-en lang-inline">3.3.2 Optimization Objective</span></h4>
+                <div class="formula-box">
+                    \[ \mathcal{L}_{total} = \underbrace{\mathcal{L}_{CE}(I, Q, A_{gt})}_{\text{Task Accuracy}} + \beta \cdot \underbrace{\mathcal{L}_{align}(I, I_{cf}, Q, A_{gt})}_{\text{Causal Correction}} \]
+                </div>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.3.3 因果对齐损失（Margin-based Contrastive）</span><span class="lang-en lang-inline">3.3.3 Alignment Loss</span></h4>
+                <p><span class="lang-zh lang-inline">最大化因果干预前后预测差异。要求 \(P(A_{gt}|I)\) 高、\(P(A_{gt}|I_{cf})\) 低：</span><span class="lang-en lang-inline">Maximize prediction gap; require \(P(A_{gt}|I)\) high, \(P(A_{gt}|I_{cf})\) low:</span></p>
+                <div class="formula-box">
+                    \[ \mathcal{L}_{align} = \max\left( 0, \gamma - \left( P(A_{gt} \mid I, Q) - P(A_{gt} \mid I_{cf}, Q) \right) \right) \]
+                </div>
+                <p><span class="lang-zh lang-inline">\(\gamma \in (0,1]\) 为因果间距（通常 0.3 或 0.5）。要求原图置信度至少比反事实图高出 \(\gamma\)，否则产生 Loss。</span><span class="lang-en lang-inline">\(\gamma\) is causal margin. If gap \(< \gamma\), loss is incurred.</span></p>
+
+                <h4 style="margin-top:1.2rem; color:#4a5568;"><span class="lang-zh lang-inline">3.3.4 梯度视角：为何能去除 Shortcuts？</span><span class="lang-en lang-inline">3.3.4 Why This Removes Shortcuts: Gradient Perspective</span></h4>
+                <p><span class="lang-zh lang-inline"><strong>现象：</strong>若模型只看插管（背景），则 \(P(A_{gt}|I) \approx P(A_{gt}|I_{cf}) \approx 0.9\)，Gap \(= 0 < \gamma\)，\(\mathcal{L}_{align} = \gamma\)。</span></p>
+                <p><span class="lang-zh lang-inline"><strong>梯度修正：</strong>对参数 \(\theta\) 求导：</span><span class="lang-en lang-inline"><strong>Gradient:</strong></span></p>
+                <div class="formula-box">
+                    \[ \nabla_\theta \mathcal{L}_{align} \propto -\nabla_\theta P(A_{gt} \mid I) + \nabla_\theta P(A_{gt} \mid I_{cf}) \]
+                </div>
+                <ul style="margin: 0.8rem 0 1rem 1.5rem;">
+                    <li><span class="lang-zh lang-inline"><strong>抑制背景：</strong>\(I_{cf}\) 仅有背景。为降低 \(P(A_{gt}|I_{cf})\)，梯度会抑制对「插管」高响应的权重。</span><span class="lang-en lang-inline"><strong>Suppress background:</strong> To reduce \(P(A_{gt}|I_{cf})\), gradient suppresses tube-responsive weights.</span></li>
+                    <li><span class="lang-zh lang-inline"><strong>强化病理：</strong>\(I\) 有病灶+背景。背景被抑制后，为保持 \(P(A_{gt}|I)\) 高，模型被迫加大对唯一差异源——病理区域 \(Z_{path}\) 的权重。</span><span class="lang-en lang-inline"><strong>Reinforce pathology:</strong> Model must rely on lesion \(Z_{path}\) to keep \(P(A_{gt}|I)\) high.</span></li>
+                </ul>
+                <div class="key-insight">
+                    <span class="lang-zh lang-inline">\(\mathcal{L}_{align}\) 充当<strong>特征解耦器</strong>：在 \(I_{cf}\) 里出现的特征（背景）别信；只有在 \(I\) 有而 \(I_{cf}\) 没有的特征（病灶）才是因果特征。</span>
+                    <span class="lang-en lang-inline">\(\mathcal{L}_{align}\) acts as a <strong>feature disentangler</strong>: distrust background (in \(I_{cf}\)); trust only pathology (in \(I\) but not \(I_{cf}\)).</span>
+                </div>
+            </section>
+
+            <!-- Section 4: 创新点 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">四、创新点 (Innovations)</span><span class="lang-en lang-inline">IV. Innovations</span></h2>
+                <ul class="takeaway-list">
+                    <li><strong><span class="lang-zh lang-inline">从破坏性验证到生成式干预：</span><span class="lang-en lang-inline">From Destructive to Generative:</span></strong> <span class="lang-zh lang-inline">首次在 MedVQA 引入基于 Latent Diffusion 的反事实生成，解决传统 Masking 的 OOD 噪声和解剖结构破坏问题（CADE 理论佐证）</span><span class="lang-en lang-inline">First to introduce latent diffusion-based counterfactual generation in MedVQA, addressing OOD noise and anatomy corruption of traditional masking</span></li>
+                    <li><strong><span class="lang-zh lang-inline">双重因果引导：</span><span class="lang-en lang-inline">Dual Causal Guidance:</span></strong> <span class="lang-zh lang-inline">TAM-Guided Intervention — 利用因果显著图锁定攻击区域，实现「语义感知的稀疏性」，区别于盲目对抗攻击</span><span class="lang-en lang-inline">TAM locks attack regions for semantic-aware sparsity</span></li>
+                    <li><strong><span class="lang-zh lang-inline">因果闭环学习：</span><span class="lang-en lang-inline">Closed-loop Causal Learning:</span></strong> <span class="lang-zh lang-inline">从因果发现（定位）→ 因果干预（生成）→ 因果对齐（训练）的完整闭环，消除视觉与语言捷径</span><span class="lang-en lang-inline">Full loop: localize → intervene → align; eliminates visual and language shortcuts</span></li>
+                </ul>
+            </section>
+
+            <!-- Section 5: 贡献总结 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">五、贡献点总结 (Contributions)</span><span class="lang-en lang-inline">V. Contributions</span></h2>
+                <ol class="takeaway-list contributions-list" style="list-style: decimal; padding-left: 1.5rem;">
+                    <li><span class="lang-zh lang-inline">提出通用 Counterfactual Visual Reasoning 框架，可即插即用于 LLaVA-Med、BiomedCLIP 等 MedVQA 基座</span><span class="lang-en lang-inline">General framework pluggable into LLaVA-Med, BiomedCLIP</span></li>
+                    <li><span class="lang-zh lang-inline">理论证明 Masking 局限，给出基于 Structure-Preserving Manifold Projection 的数学方案</span><span class="lang-en lang-inline">Theoretical proof of masking limits, manifold projection solution</span></li>
+                    <li><span class="lang-zh lang-inline">在 VQA-RAD、SLAKE、PathVQA 上取得 SOTA，OOD 困难样本上鲁棒性显著</span><span class="lang-en lang-inline">SOTA on VQA-RAD, SLAKE, PathVQA; strong OOD robustness</span></li>
+                    <li><span class="lang-zh lang-inline">提供临床可解释性：不仅「哪里有病」，还能展示「若无病肺部应长什么样」的反事实可视化</span><span class="lang-en lang-inline">Clinically interpretable: lesion localization + counterfactual visualization</span></li>
+                </ol>
+            </section>
+
+            <!-- Section 6: Masking 批评与潜空间方案 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">六、理论升华：Masking 的局限与潜空间干预</span><span class="lang-en lang-inline">VI. Theory: Masking Limits and Latent Space Intervention</span></h2>
+
+                <div class="critique-box">
+                    <div class="lang-zh">
+                        <h4>⚠ 传统 Masking 的弱点（批判 ICME 等方法）</h4>
+                        <p><strong>OOD 问题：</strong> 把图片挖成黑色方块，破坏了图像的自然流形分布，导致模型输出不可靠。</p>
+                        <p style="margin-top:0.8rem;"><strong>纠缠问题：</strong> 简单粗暴的挖空，同时去掉了病灶（因）和解剖结构（背景），无法证明模型到底是看懂了病，还是因为没看见肺而不确信。</p>
+                        <p style="margin-top:0.8rem;">Masking 等价于 \(do(\text{Pixel}_i=0)\)，是<strong>非自然干预</strong>：<strong>是病灶没了？还是图像坏了？</strong> — 因果混淆。</p>
+                    </div>
+                    <div class="lang-en">
+                        <h4>⚠ Weakness of Traditional Masking</h4>
+                        <p><strong>OOD:</strong> Black patches break image manifold; outputs unreliable.</p>
+                        <p style="margin-top:0.8rem;"><strong>Entanglement:</strong> Naive masking removes both lesion and anatomy—cannot distinguish if model understood disease or lost lung context.</p>
+                    </div>
+                </div>
+
+                <div class="solution-box">
+                    <div class="lang-zh">
+                        <h4>✓ 结构保持的潜空间因果干预（CADE + TAM）</h4>
+                        <p>用 TAM 锁定 \(Z_{path}\) 区域，在 Latent Space 做微创手术：去病灶、锁背景。保证 \(P(X_{cf})\) 在自然流形上，实现<strong>结构因果验证</strong>。</p>
+                    </div>
+                    <div class="lang-en">
+                        <h4>✓ Structure-Preserving Latent Intervention</h4>
+                        <p>TAM localizes \(Z_{path}\); latent intervention removes lesion while locking background. \(P(X_{cf})\) stays on manifold for structural causal verification.</p>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Section 7: 实验规划 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">七、实验规划 (Experiments)</span><span class="lang-en lang-inline">VII. Experimental Plan</span></h2>
+                <h3><span class="lang-zh lang-inline">主实验</span><span class="lang-en lang-inline">Main Experiments</span></h3>
+                <p><span class="lang-zh lang-inline">对比 Baseline、Masking 方法、Generative 方法（Causal-G）</span><span class="lang-en lang-inline">Compare Baseline, Masking methods, and Generative method (Causal-G)</span></p>
+                <h3><span class="lang-zh lang-inline">消融实验 (Ablation)</span><span class="lang-en lang-inline">Ablation Studies</span></h3>
+                <ul style="margin: 1rem 0 1rem 1.5rem;">
+                    <li><span class="lang-zh lang-inline">去掉 TAM 引导（用普通 Attention）→ 证明 TAM 定位更准</span><span class="lang-en lang-inline">Remove TAM (use plain Attention) → prove TAM localizes better</span></li>
+                    <li><span class="lang-zh lang-inline">去掉 Background Locking → 证明锁背景防误判的重要性</span><span class="lang-en lang-inline">Remove Background Locking → prove its importance for avoiding false positives</span></li>
+                    <li><span class="lang-zh lang-inline">退化回 Masking → 证明生成式更符合分布</span><span class="lang-en lang-inline">Degrade to Masking → prove generative stays on manifold</span></li>
+                </ul>
+                <h3><span class="lang-zh lang-inline">可视化 (Qualitative)</span><span class="lang-en lang-inline">Visualization</span></h3>
+                <p><span class="lang-zh lang-inline">原图 → TAM 热力图 → 生成的反事实图（病灶消失，骨骼保留）→ 模型预测翻转</span><span class="lang-en lang-inline">Original → TAM heatmap → counterfactual image (lesion gone, bones kept) → prediction flip</span></p>
+                <h3><span class="lang-zh lang-inline">OOD 鲁棒性</span><span class="lang-en lang-inline">OOD Robustness</span></h3>
+                <p><span class="lang-zh lang-inline">专门构建「有插管但没病」「有病但没插管」等困难样本，验证 Causal-G 比 Baseline 更强</span><span class="lang-en lang-inline">Construct hard samples (e.g., tubes but no disease, disease but no tubes) to verify Causal-G outperforms Baseline</span></p>
+            </section>
+
+            <!-- Section 8: 实施路线与总结 -->
+            <section class="section">
+                <h2><span class="lang-zh lang-inline">八、实施路线与核心要点</span><span class="lang-en lang-inline">VIII. Implementation & Takeaways</span></h2>
+                <ul class="takeaway-list">
+                    <li><strong><span class="lang-zh lang-inline">生成模型：</span><span class="lang-en lang-inline">Generation:</span></strong> <span class="lang-zh lang-inline">预训练 Medical Stable Diffusion / VQ-GAN</span></li>
+                    <li><strong><span class="lang-zh lang-inline">TAM 定位：</span><span class="lang-en lang-inline">TAM:</span></strong> <span class="lang-zh lang-inline">计算因果贡献，生成 \(\mathbf{M}_{causal}\)</span></li>
+                    <li><strong><span class="lang-zh lang-inline">固定 VQA：</span><span class="lang-en lang-inline">Frozen VQA:</span></strong> <span class="lang-zh lang-inline">梯度反向传播修改 Latent，直到 VQA 输出「无病」</span></li>
+                </ul>
+                <div class="key-insight">
+                    <span class="lang-zh lang-inline">理论基石：攻击 \(Z_{path}\) → 有效反事实；潜空间干预 + 先验约束 + 背景锁定 → 自然图像 + 因果清晰。CADE + TAM + MedVQA 搭建完美城堡。</span>
+                    <span class="lang-en lang-inline">Foundation: Intervene on \(Z_{path}\) → valid counterfactuals; latent + prior + background lock → natural images + causal clarity.</span>
+                </div>
+                <div class="img-block">
+                    <img src="fig2.png" alt="Causal-G Framework" width="95%">
+                    <div class="caption"><span class="lang-zh lang-inline">Figure 2：Causal-G 框架示意</span><span class="lang-en lang-inline">Causal-G Framework</span></div>
+                </div>
+            </section>
+        </div>
+    </div>
+    <script>
+        const titles = { zh: '面向医学视觉问答的因果不变性学习：基于因果显著图引导的反事实推理框架', en: 'Towards Causal Invariance in Medical VQA: A Counterfactual Reasoning Framework via Causal-Guided Latent Intervention' };
+        document.querySelectorAll('.lang-toggle button').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const lang = this.dataset.lang;
+                document.body.className = 'lang-' + lang;
+                document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+                document.title = titles[lang];
+                document.querySelectorAll('.lang-toggle button').forEach(b => b.classList.remove('active'));
+                this.classList.add('active');
+                if (typeof renderMathInElement === 'function') {
+                    renderMathInElement(document.body, { delimiters: [{left:'\\(', right:'\\)', display:false}, {left:'\\[', right:'\\]', display:true}], throwOnError: false });
+                }
+            });
+        });
+    </script>
+</body>
+</html>
