@@ -676,25 +676,24 @@
                 </div>
 
                 <h4 style="margin-top:1.5rem; color:#4a5568;"><span class="lang-zh lang-inline">TAM 交互式可视化</span><span class="lang-en lang-inline">TAM Interactive Visualization</span></h4>
-                <p><span class="lang-zh lang-inline">点击 Token 查看每个生成词的因果显著性热力图，支持 ECI 开/关对比。</span><span class="lang-en lang-inline">Click tokens to view causal attribution heatmaps per word; ECI on/off comparison supported.</span></p>
-                <div class="img-block" style="background:#1a1a1a; padding:1rem; margin-top:1rem;">
-                    <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-                        <span style="color:#888; font-size:14px; align-self:center;"><span class="lang-zh lang-inline">切换示例：</span><span class="lang-en lang-inline">Examples:</span></span>
-                        <button type="button" class="tam-example-btn active" data-dir="vis_img_RADvqa_train_8"><span class="lang-zh lang-inline">MedVQA 病灶</span><span class="lang-en lang-inline">MedVQA</span></button>
-                        <button type="button" class="tam-example-btn" data-dir="vis_img_frisbee"><span class="lang-zh lang-inline">运动识别 Frisbee</span><span class="lang-en lang-inline">Frisbee</span></button>
-                        <button type="button" class="tam-example-btn" data-dir="vis_img_vqa_demo"><span class="lang-zh lang-inline">VQA 长回答</span><span class="lang-en lang-inline">VQA Long</span></button>
+                <p><span class="lang-zh lang-inline">点击 Token 查看每个生成词的因果显著性热力图，支持 ECI 开/关对比。下方并排展示三个示例。</span><span class="lang-en lang-inline">Click tokens to view causal attribution heatmaps; ECI on/off comparison. Three examples shown below.</span></p>
+                <div class="tam-examples-row" style="display:flex; flex-direction:column; gap:1.5rem; margin-top:1rem;">
+                    <div class="img-block" style="background:#1a1a1a; padding:1rem;">
+                        <h5 style="color:#8cf; margin-bottom:8px; font-size:15px;"><span class="lang-zh lang-inline">① MedVQA</span><span class="lang-en lang-inline">① MedVQA</span> · "Where is the mass?" → Cerebellum</h5>
+                        <iframe src="tam_viewer.html?dir=vis_img_RADvqa_train_8" style="width:100%; height:380px; border:none; border-radius:8px;" title="TAM MedVQA"></iframe>
+                        <div class="caption"><a href="tam_viewer.html?dir=vis_img_RADvqa_train_8" target="_blank" rel="noopener" style="color:#63b3ed;">↗ 新窗口打开</a></div>
                     </div>
-                    <iframe id="tam-iframe" src="tam_viewer.html?dir=vis_img_RADvqa_train_8" style="width:100%; height:420px; border:none; border-radius:8px;" title="TAM Viewer"></iframe>
-                    <div class="caption">
-                        <span class="lang-zh lang-inline">选择上方示例，点击蓝色 Token 查看因果归因热力图</span>
-                        <span class="lang-en lang-inline">Select example above, click blue tokens for heatmaps</span>
-                        · <a id="tam-newtab" href="tam_viewer.html?dir=vis_img_RADvqa_train_8" target="_blank" rel="noopener" style="color:#63b3ed;">↗ 新窗口打开</a>
+                    <div class="img-block" style="background:#1a1a1a; padding:1rem;">
+                        <h5 style="color:#8cf; margin-bottom:8px; font-size:15px;"><span class="lang-zh lang-inline">② 运动识别</span><span class="lang-en lang-inline">② Frisbee</span> · "What sport?" → frisbee</h5>
+                        <iframe src="tam_viewer.html?dir=vis_img_frisbee" style="width:100%; height:380px; border:none; border-radius:8px;" title="TAM Frisbee"></iframe>
+                        <div class="caption"><a href="tam_viewer.html?dir=vis_img_frisbee" target="_blank" rel="noopener" style="color:#63b3ed;">↗ 新窗口打开</a></div>
+                    </div>
+                    <div class="img-block" style="background:#1a1a1a; padding:1rem;">
+                        <h5 style="color:#8cf; margin-bottom:8px; font-size:15px;"><span class="lang-zh lang-inline">③ VQA 长回答</span><span class="lang-en lang-inline">③ VQA Long</span> · "What sport?" → The individuals...</h5>
+                        <iframe src="tam_viewer.html?dir=vis_img_vqa_demo" style="width:100%; height:380px; border:none; border-radius:8px;" title="TAM VQA"></iframe>
+                        <div class="caption"><a href="tam_viewer.html?dir=vis_img_vqa_demo" target="_blank" rel="noopener" style="color:#63b3ed;">↗ 新窗口打开</a></div>
                     </div>
                 </div>
-                <style>.tam-example-btn{background:#3a5a7a;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;}.tam-example-btn:hover{background:#4a6a8a;}.tam-example-btn.active{background:#2d6a4f;}</style>
-                <script>
-                  document.querySelectorAll('.tam-example-btn').forEach(btn=>{btn.onclick=function(){document.querySelectorAll('.tam-example-btn').forEach(b=>b.classList.remove('active'));this.classList.add('active');const d=this.dataset.dir;document.getElementById('tam-iframe').src='tam_viewer.html?dir='+d;document.getElementById('tam-newtab').href='tam_viewer.html?dir='+d;}});
-                </script>
 
                 <h3><span class="lang-zh lang-inline">模块二：结构保持的潜在反事实生成 (Structure-Preserving Latent Intervention)</span><span class="lang-en lang-inline">Module 2: Structure-Preserving Latent Intervention</span></h3>
 
@@ -879,17 +878,21 @@
                     <span class="lang-en lang-inline">Foundation: Intervene on \(Z_{path}\) → valid counterfactuals; latent + prior + background lock → natural images + causal clarity.</span>
                 </div>
                 <div class="img-block">
-                    <img src="fig2.png" alt="Causal-G Framework" width="95%">
+                    <img src="./fig2.png" alt="Causal-G Framework" width="95%" loading="eager">
                     <div class="caption"><span class="lang-zh lang-inline">Figure 2：Causal-G 框架示意</span><span class="lang-en lang-inline">Causal-G Framework</span></div>
                 </div>
-                <h3 style="margin-top: 2rem;"><span class="lang-zh lang-inline">初探实验：普通 Diffusion 反事实生成</span><span class="lang-en lang-inline">Preliminary: Ordinary Diffusion Counterfactual Generation</span></h3>
+            </section>
+
+            <!-- Section 8.5: 初探实验 -->
+            <section class="section" id="preliminary">
+                <h2><span class="lang-zh lang-inline">九、初探实验：普通 Diffusion 反事实生成</span><span class="lang-en lang-inline">IX. Preliminary: Ordinary Diffusion Counterfactual Generation</span></h2>
                 <p><span class="lang-zh lang-inline">下图为本项目使用普通 Diffusion 进行的反事实生成测试，涵盖脑梗死 (train_0) 与心血管异常 (train_2) 两类样本。</span><span class="lang-en lang-inline">Preliminary counterfactual generation results using ordinary Diffusion on brain infarction and cardiovascular abnormality cases.</span></p>
                 <div class="img-block">
-                    <img src="train_0_comparison.png" alt="Brain infarction counterfactual" width="95%">
+                    <img src="./train_0_comparison.png" alt="Brain infarction counterfactual" width="95%" loading="eager" style="max-width:100%; height:auto; display:block;">
                     <div class="caption"><span class="lang-zh lang-inline">Figure 3：脑梗死样本 — 原图 + BBox、Mask、反事实生成</span><span class="lang-en lang-inline">Fig. 3: Brain infarction — Original+BBox, Mask, Counterfactual</span></div>
                 </div>
                 <div class="img-block">
-                    <img src="train_2_comparison.png" alt="Cardiovascular counterfactual" width="95%">
+                    <img src="./train_2_comparison.png" alt="Cardiovascular counterfactual" width="95%" loading="eager" style="max-width:100%; height:auto; display:block;">
                     <div class="caption"><span class="lang-zh lang-inline">Figure 4：心血管异常样本 — 原图 + BBox、反事实生成</span><span class="lang-en lang-inline">Fig. 4: Cardiovascular case — Original+BBox, Counterfactual</span></div>
                 </div>
             </section>
