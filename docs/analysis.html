@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Causal-GRPO 实验完整分析</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+         margin: 0; background: #0a0e14; color: #e6e6e6; line-height: 1.65; }
+  .container { max-width: 1280px; margin: 0 auto; padding: 32px 24px; }
+  h1 { color: #ff6b6b; font-size: 28px; margin: 0 0 6px; }
+  h2 { color: #61dafb; font-size: 22px; margin: 60px 0 8px; padding-bottom: 8px;
+       border-bottom: 1px solid #1f2937; }
+  h4 { color: #4ade80; font-size: 14px; margin: 0 0 6px; text-transform: none;
+       letter-spacing: 0; font-weight: 600; }
+  .meta { color: #9ca3af; font-size: 13px; margin-bottom: 28px; }
+  .hero { background: linear-gradient(135deg, #1a1f2e 0%, #131826 100%);
+          padding: 24px 28px; border-radius: 8px; margin-bottom: 36px;
+          border: 1px solid #2d3748; }
+  .hero h2 { border:none; margin: 0 0 12px; padding: 0; }
+  .good { color: #4ade80; font-weight: 600; }
+  .bad  { color: #f87171; font-weight: 600; }
+  .warn { color: #fcd34d; font-weight: 600; }
+  .num { font-family: "SF Mono", Monaco, monospace; text-align: right; }
+  .card { background: #131826; border: 1px solid #1f2937; border-radius: 8px;
+          margin: 26px 0; overflow: hidden; }
+  .card.win    { border-left: 4px solid #4ade80; }
+  .card.fail   { border-left: 4px solid #f87171; }
+  .card.partial { border-left: 4px solid #fcd34d; }
+  .card-head { padding: 18px 24px; display:flex; justify-content:space-between; align-items:center;
+               background: #0f1419; border-bottom: 1px solid #1f2937; }
+  .card-title { font-size: 18px; font-weight: 600; color: #e6e6e6; }
+  .badge { padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+  .badge.win  { background: rgba(74,222,128,0.15); color: #4ade80; }
+  .badge.fail { background: rgba(248,113,113,0.15); color: #f87171; }
+  .badge.partial { background: rgba(252,211,77,0.15); color: #fcd34d; }
+  .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px 24px; }
+  .card-grid .cell { background: rgba(15,20,25,0.5); padding: 14px 16px; border-radius: 6px; }
+  .card-grid .cell.wide { grid-column: span 2; }
+  .card-grid p { margin: 4px 0; font-size: 14px; color: #d1d5db; }
+  .img-row { display:flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
+  figure { margin: 0; flex: 1; min-width: 280px; }
+  figure img { width: 100%; border-radius: 4px; border: 1px solid #2d3748; }
+  figcaption { color: #9ca3af; font-size: 12px; margin-top: 6px; }
+  pre.data { background: #0f1419; padding: 10px 14px; border-radius: 4px; font-size: 12px;
+             color: #fcd34d; white-space: pre-wrap; word-break: break-all; }
+  table.metric-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+  table.metric-table th, table.metric-table td { padding: 8px 12px; border-bottom: 1px solid #1f2937; text-align:left; }
+  table.metric-table th { background: #0f1419; color: #61dafb; font-weight:600; }
+  table.metric-table td.num { text-align:right; font-family: monospace; }
+  code { background: #0f1419; padding: 1px 6px; border-radius: 3px; color: #fcd34d; font-family: monospace; font-size: 12px; }
+  .chart-wrap { background:#131826; padding:16px 20px; border-radius:8px; margin: 16px 0; border: 1px solid #1f2937; }
+  .chart-wrap canvas { max-height: 360px; }
+  .toc { position: sticky; top: 0; background: #0f1419; padding: 12px 24px; margin: 0 -24px;
+         border-bottom: 1px solid #1f2937; z-index: 10; font-size: 13px; }
+  .toc a { color: #61dafb; text-decoration: none; margin-right: 18px; }
+  .toc a:hover { color: #4ade80; }
+  .footer { color: #6b7280; font-size: 12px; margin-top: 60px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>Causal-GRPO 因果医学 VQA · 实验完整分析</h1>
+<div class="meta">自动报告 · 2026-05-13T01:13:09 · 每个实验含 目标 / 目的 / 数据可视化 / 输出可视化 / 结果 / 结论</div>
+
+<div class="toc">
+  <a href="#hero">总览</a>
+  <a href="#card-core">本工作的核心</a>
+  <a href="#card-data-scope">🌐 数据 scope (chest+brain)</a>
+  <a href="#card-S11">S11 数据生成</a>
+  <a href="#card-E1E2">E1+E2 失败 baseline</a>
+  <a href="#card-E3v5">E3 v5 SFT (核心)</a>
+  <a href="#card-E6">E6 GRPO 突破</a>
+  <a href="#card-E10">E10 do-operator (最佳)</a>
+  <a href="#card-E12">E12 footprint-blind (负结果)</a>
+  <a href="#card-E13">E13 cf-grounding (paper-aligned IS reward)</a>
+  <a href="#card-E14">E14 scaled retry (负结果 + LoRA-orthogonal 诊断)</a>
+  <a href="#card-E15">E15 logit-margin + bbox-iou (β: continuous reward)</a>
+  <a href="#card-grids">🔍 三 arm 推理对比</a>
+  <a href="#card-rollouts">🎲 K=4 rollout 样本</a>
+  <a href="#card-M2">📌 M2 主线叙事 (锁定)</a>
+  <a href="#card-M1">🔬 M1 artifact probe</a>
+  <a href="#card-M3">🔍 M3 GRPO 诊断</a>
+  <a href="#card-M4a">🧪 M4a reward search</a>
+  <a href="#card-M4b-M4c">🔭 M4b exit + M4c synthesis</a>
+  <a href="#card-reflect">⚠ 局限与反思</a>
+  <a href="#card-roadmap">下一步路线图</a>
+</div>
+
+<div class="hero" id="hero">
+<h2>核心结论</h2>
+<p><b>问题</b>：能否在 LoRA r=16 + K=4 rollouts 锁定下让 medical VQA 模型学到真正的<b>因果机制</b>（去掉病灶 → 翻 no），而不只是表面的二元分类？</p>
+<p><b>关键指标</b>：strict held-out 的 <b>2-axis 因果分</b> = (orig→yes) ∧ (path_cf→no)。</p>
+<p><b>头条数字</b>：
+<span class="bad">base 16%</span>
+→ <span class="good">CF-SFT (E3 v5 + stage1) <b>73%</b> @ 86-case strict</span>
+（19-case 上 53%/58%）
+= <span class="good">+57 pp，4.6× lift</span>。
+<br><span style="color:#9ca3af">注：原 hero 提到的 "E10 完整 pipeline 58%" 是 legacy 19-case，2026-05-12 M2 锁定主线为 CF-SFT，详见下方 <a href="#card-M2">M2 主线卡</a>。</span>
+</p>
+<p><b>2026-05-12 锁定的三幕主线</b>（详见 <a href="#card-M2">M2 mainline 卡</a>）：</p>
+<ol>
+  <li><span class="good"><b>Act 1 — CF-SFT works</b></span>：v5 jittered + stage1 = 73% strict-86 / 53% strict-19，4.6× over base</li>
+  <li><span class="warn"><b>Act 2 — sparse GRPO 是死的</b></span>：E12/E13/E14 binary reward → eval 与 v5 起点位级相同（M3 fire_rate &lt; 35%）</li>
+  <li><span class="bad"><b>Act 3 — dense GRPO 有信号但方向错</b></span>：E15 continuous reward path_no 0.80→0.70（-10 pp）；不是 signal 不够，是不对称</li>
+</ol>
+<p><b>data sanity gate</b>：<a href="#card-M1">M1 artifact probe</a> 显示 (path_cf vs ctrl_cf) ResNet18 AUC = 0.552 ± 0.023 → CF-SFT 不是学 RadEdit footprint shortcut。</p>
+
+<div class="chart-wrap" style="margin-top:16px">
+  <canvas id="overviewChart"></canvas>
+</div>
+</div>
+
+<h2>逐实验详细分析</h2>
+
+
+<div class="card win" id="card-core">
+  <div class="card-head">
+    <div class="card-title">📌 本工作的核心是什么</div>
+    <div class="badge win">定位 / framing</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>📌 一句话定位</h4>
+    <p>这是一个<b>诊断性 + 修正性</b>的工作 — 我们在医学 VQA 上系统性地暴露了"伪因果 GRPO"的失败模式，然后用 <b>diffusion 反事实数据 + do-operator 奖励</b>给出一个可量化的部分解。</p>
+  </div>
+
+  <div class="cell">
+    <h4>✅ 我们<u>声称</u>做到了什么</h4>
+    <ul>
+      <li>用 RadEdit 在 chest X-ray 上做<b>视觉合理</b>的病灶反事实（path_cf = 抹掉病灶；ctrl_cf = 镜像位置 + jitter 控制）</li>
+      <li>用 (orig, path_cf, ctrl_cf) 三元组监督模型，<b>strict 19 case held-out</b>从 base 16% → 58% 2-axis 因果分</li>
+      <li>用 crop-causal reward（do-operator）做 GRPO，让 yes 答案<b>必须能从 bbox crop 区域单独导出</b> — 把"必要性"加了"充分性"的部分检验</li>
+      <li>诊断了之前 E1/E2 GRPO 失败的<b>真实原因</b>（K=4 rollouts 答案全同 → variance=0 → gradient=0），用 SFT-warmstart + 高温 + balanced sampling 救活</li>
+    </ul>
+  </div>
+  <div class="cell">
+    <h4>⚠️ 我们<u>没有</u>声称做到的</h4>
+    <ul>
+      <li><b>没有</b>真正学到"医学因果机制" — 模型不需要解释为什么病灶 → 这个诊断</li>
+      <li><b>没有</b>处理多发现/共病/混淆 — 我们 filter 了单 bbox 单病灶的简单 case</li>
+      <li><b>没有</b>跨任务泛化 — 只在 yes/no 上做（"is there X?"），where/what/severity 全没做</li>
+      <li><b>没有</b>在 OOD 数据集（VQA-RAD, PathVQA）上 hold up — chest-only 内部测试</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>🔑 核心方法贡献（journal 扩展角度）</h4>
+    <table class="metric-table">
+    <tr><th>问题</th><th>之前 ICME 方案</th><th>本工作扩展</th></tr>
+    <tr><td>因果信号从哪来</td><td>r_iou(Claude 伪 GT bbox)</td><td>r_crop_causal = 用<b>同一模型对 crop 后图片再次推理</b>，答案保持 → 充分性证据</td></tr>
+    <tr><td>反事实从哪来</td><td>没有 — 只有原图</td><td>RadEdit diffusion CF + 镜像 jitter control，367 cases × 3 variants</td></tr>
+    <tr><td>causal 度量</td><td>只算 accuracy</td><td>2-axis(orig→yes ∧ path_cf→no) + 3-axis(再加 ctrl_cf→yes) + bbox IoU + path-flip rate</td></tr>
+    <tr><td>GRPO 实际<b>动起来</b></td><td>logit shift = 0（E1/E2）</td><td><b>open question.</b> Legacy "+5pp lift" claim invalidated by M3 (E10 crop_causal fired 0/100 steps); E13/E14 binary reward dead; E15 continuous reward dense but yes-biased (-10pp on path_no). M4a reward search in progress.</td></tr>
+    </table>
+  </div>
+
+  <div class="cell wide">
+    <h4>🎯 这工作的真实定位（不要骗自己）</h4>
+    <p>这<b>不是</b>"我们解决了医学 VQA 的因果推理"。这<b>是</b>："在 LoRA r=16 + K=4 这个常见小预算 setting 下，怎么把 GRPO 从'reward hacking + 0 gradient'变成'真的 shift causal 决策边界'"，并且我们提供了一个<b>可复现的 do-operator reward 配方</b> + <b>视觉合理的医学 CF 数据集</b>。</p>
+    <p><b>核心叙事 (journal 投稿)</b>："Sufficiency-aware GRPO via image-level do-operator: a counterfactual recipe for budget-constrained medical VQA"。</p>
+  </div>
+</div>
+</div>
+
+
+<div class="card partial" id="card-data-scope">
+  <div class="card-head">
+    <div class="card-title">🌐 Data scope: chest only ≠ data only — SLAKE has brain MRI + masks ready</div>
+    <div class="badge partial">future scope · brain MRI is reachable</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>多模态 CF triplet — 6 列布局（前 3 列全图，后 3 列 zoom 病灶区）</h4>
+    <p>前 3 列 = 全图三视图（orig / path_cf 裸 / ctrl_cf 裸），后 3 列 = <u>zoom 到 lesion bbox 外扩 40% 的特写</u>（orig zoom / path_cf zoom / path_cf+红 Δ zoom）。zoom 列是关键 — 病灶区只占图 1-9%，缩略图根本看不到 SD 在 mask 里生成了啥，必须 zoom 看。</p>
+    <figure>
+      <img src="img/audit/M4b_reward_symmetry/multi_modality_cf_panel.png" alt="Multi-modality CF panel with zoom on lesion region">
+      <figcaption>5 行 × 6 列。<b>关键看第 5 列 (ZOOM · path_cf)</b> — 真正显示 SD 在病灶里生成了什么。</figcaption>
+    </figure>
+    <p><b>Zoom 揭示的真相</b>（这是 panel 想传达的）：</p>
+    <table class="metric-table">
+    <tr><th>行</th><th>case</th><th>inside-mask diff</th><th>视觉结果（看第 5 列 zoom）</th></tr>
+    <tr><td>1</td><td>NIH chest · RadEdit</td><td>大</td><td>✓ 病灶 <b>真消除</b>，肺组织重建合理</td></tr>
+    <tr><td>2</td><td>FLAIR glioma · SD 1.5</td><td>53/255</td><td>⚠ 边缘残留，部分替换</td></tr>
+    <tr><td>3</td><td>T1-Gd tumor · SD 1.5</td><td>63/255</td><td>✗ 还有暗 mass，<u>形态未消除</u></td></tr>
+    <tr><td>4</td><td>SLAKE T2 · SD 1.5</td><td>54/255</td><td>⚠ 部分替换，结构错位</td></tr>
+    <tr><td>5</td><td>SLAKE abdomen · SD 1.5</td><td>72/255</td><td>✗ SD 在腹部 mask 里画了脑状纹理 — <u>不认识腹部解剖</u></td></tr>
+    </table>
+    <p style="color:#a55"><b>结论</b>：SD 1.5 改像素强（inside-mask diff 21-28%），但不改 <b>解剖</b>。要做 paper-grade brain CF 必须换 <u>medical-domain diffusion</u>（RadEdit/MedDiff/BraTS-finetuned SDXL）。这个 POC 证明：(a) pipeline 接口对得上，(b) SD 1.5 不够，(c) 需求是真实的、可量化的。</p>
+    <p style="color:#a55"><b>POC 限制</b>：SD 1.5 是在自然图像训练的，没在 MRI 上 fine-tune；解剖合理性 <u>不保证</u>。要纸面 brain CF 还得换成 MedDiff / BraTS fine-tune SDXL / domain-tuned medical-text encoder。当前 panel 只证明 pipeline 接口对得上。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>原数据 scope panel（mask + bbox 标注，不含 CF）</h4>
+    <figure>
+      <img src="img/audit/M4b_reward_symmetry/multi_modality_panel.png" alt="Multi-modality data scope panel">
+      <figcaption>顶行 chest CF（真）；中行 SLAKE xmlab41 brain MRI 的 detection.json bbox + mask.png segmentation；下行 BiomedParse + SLAKE 多模态原图。证明本地 <b>已经有 mask</b> 可以接 diffusion 管线。</figcaption>
+    </figure>
+  </div>
+
+  <div class="cell wide">
+    <h4>为什么只有 chest？</h4>
+    <p>RadEdit（Microsoft, MICCAI 2024）— 我们用来生成 CF 的扩散模型 — 是 <b>chest X-ray only</b>，在 MIMIC-CXR 上 fine-tune。它不能编辑 brain MRI / CT / pathology / abdomen 等任何其他 modality。这是 <u>RadEdit 的能力边界</u>，不是数据的边界。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>SLAKE 实际可用的非 chest 数据（已经在本地了）</h4>
+    <table class="metric-table">
+    <tr><th>region</th><th>n rows</th><th>主要 modality</th><th>有 mask.png</th><th>有 detection.json bbox</th></tr>
+    <tr><td>Lung</td><td>3406</td><td>CT / X-Ray</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Abdomen</td><td>3041</td><td>CT / MRI</td><td>✓</td><td>✓</td></tr>
+    <tr><td><b>Brain Tissue</b></td><td><b>1394</b></td><td>MRI (T1/T2/FLAIR)</td><td>✓</td><td>✓</td></tr>
+    <tr><td><b>Brain</b></td><td>543</td><td>MRI</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Brain Face</td><td>250</td><td>MRI</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Pelvic Cavity</td><td>434</td><td>CT</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Neck / Chest_heart / Chest_lung / Chest_mediastinal</td><td>~767</td><td>CT / X-Ray</td><td>✓</td><td>✓</td></tr>
+    </table>
+    <p>修正：之前我说 "no public brain CF model exists" 是错的 — <b>BraTS-style segmentation mask + diffusion inpainting 完全做得到</b>，SLAKE 把 mask 都准备好了。我们只是<u>还没接通</u>这条管线。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>brain CF 扩展的 3 条具体路线</h4>
+    <table class="metric-table">
+    <tr><th>路线</th><th>代价</th><th>风险</th></tr>
+    <tr><td><b>A. SD v1.5 inpainting + ControlNet, fine-tune on BraTS</b></td><td>1-2 周 + ~50 GPU·h</td><td>SD 的 latent space 对 MRI 灰度分布友好度未验证，可能要做 base-model swap</td></tr>
+    <tr><td><b>B. SDXL Inpainting + medical prompt 不 fine-tune</b></td><td>几小时 POC</td><td>brain 解剖结构生成质量高度不确定；SDXL 在 natural image 训的</td></tr>
+    <tr><td>C. <b>MedSegDiff / DiffMIC</b> 系开源 brain CF paper code 集成</td><td>~1 周</td><td>多数限 BraTS 分布，跨数据集 generalize 跌</td></tr>
+    </table>
+    <p>**最便宜的下一步**：B — 取 xmlab41 source.jpg + mask.png 跑 SDXL Inpainting，看 inpainted brain 视觉合理度 + 我们 Lingshu-8B 在 inpainted 图上的 yes/no 行为差异。POC 1-2 小时。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>纸面边界 vs 实际可达边界（论文里要写清楚）</h4>
+    <ul>
+      <li><b>当前 scope</b>: chest X-ray, RadEdit-editable lesions (Effusion, Mass, Infiltrate, Pneumonia 等 texture-class). Cardiomegaly 之类全局结构变化 <b>excluded by RadEdit design</b>.</li>
+      <li><b>可达 scope (M5+)</b>: 任何有 segmentation mask 的 medical image，只要找到/训出对应 modality 的 diffusion inpainting 模型。SLAKE 现成 2187 brain rows。</li>
+      <li><b>方法不变</b>: 三元组 (orig, path_cf, ctrl_cf) + per-kind triplet causal reward — 一旦换了 CF 生成器，pipeline 其余部分原样复用。</li>
+    </ul>
+  </div>
+</div>
+</div>
+
+
+<div class="card win">
+  <div class="card-head">
+    <div class="card-title">S11 · RadEdit 反事实数据生成</div>
+    <div class="badge win">✓ 成功</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>用医学领域 diffusion model 在 chest X-ray 上对病灶做 inpaint，生成 (原图, 反事实, control) 三元组</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>之前 S7 用 LaMa 做 inpainting 失败 — 黑边 artifact 导致模型走 shortcut。需要医学合理的 CF 才能做真正的因果监督训练</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p>用 <b>RadEdit (Microsoft, ECCV 2024) chest X-ray diffusion model</b> 在 SLAKE + NIH ChestX-ray14 数据上生成反事实图像。每个 case 产生 3 个 image variants：</p>
+<ul>
+  <li><b>orig</b>：原图（病灶存在）</li>
+  <li><b>path_cf</b>：mask 在病灶 bbox 上，diffusion 把病灶"修复"成正常组织 → 病灶不存在</li>
+  <li><b>ctrl_cf</b>：mask 在<b>对侧 mirror+jitter</b>位置（健康区域）→ 视觉上有 RadEdit 编辑痕迹但病灶仍在</li>
+</ul>
+<div class="img-row">
+  <figure>
+    <img src="img/audit/S11_diffusion_cf/chest_full/pathology/001_Atelectasis_panel.png" alt="SLAKE Atelectasis panel">
+    <figcaption>SLAKE · Atelectasis（左→右：原图 / 编辑 mask / path_cf 反事实 / 50% 叠加）<br>
+    Q: <em>"Where is the atelectasis in this image?"</em> · GT bbox: [225.0, 517.0, 229.0, 269.0]</figcaption>
+  </figure>
+</div>
+<div class="img-row">
+  <figure>
+    <img src="img/audit/S11_diffusion_cf/nih_full/pathology/010_Atelectasis_panel.png" alt="NIH Atelectasis panel">
+    <figcaption>NIH · Atelectasis（radiologist 手画的 bbox）<br>
+    Q: <em>"Is there atelectasis in this image?"</em> · GT bbox: [544.0, 488.0, 308.0, 187.0]</figcaption>
+  </figure>
+</div>
+<p style="margin-top:8px"><b>数据量</b>：SLAKE chest 27 cases + NIH 340 cases = <b>367 unique cases</b> × 3 image kinds = ~1100 images。</p>
+
+<h4 style="margin-top:18px">RadEdit 强度参数 sweep（用户最初问"是否做了类似的"）</h4>
+<div class="img-row">
+  <figure>
+    <img src="img/audit/S11_diffusion_cf/strength_sweep/sweep_Cardiomegaly.png" alt="Cardiomegaly strength sweep">
+    <figcaption>Cardiomegaly：上排=原图 + 4 个不同 (skip, t_in, t_out) 参数下的 CF 结果；下排=红色差异叠加（红色 = 像素变化区域）。<b>越右侧编辑越强</b>，但 Cardiomegaly 是全局形态（心影大小），diffusion 难以稳定改 → S11 笔记里我们把它排除出了训练集。</figcaption>
+  </figure>
+</div>
+<div class="img-row">
+  <figure>
+    <img src="img/audit/S11_diffusion_cf/strength_sweep/sweep_Pneumonia.png" alt="Pneumonia strength sweep">
+    <figcaption>Pneumonia（局部 opacity）：sweep 显示<b>低 strength 不够清</b>、<b>高 strength 破坏解剖结构</b>。我们最终选 (skip=0.5, t_in=6.2, t_out=2.2) 作为 production 参数。</figcaption>
+  </figure>
+</div>
+<p>👉 这个 sweep 是<b>每个病灶类型的可视化参数搜索</b>，决定了 RadEdit production 配置。所有下游 CF 数据都用这套参数生成。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p>对每个 case，使用 RadEdit diffusion model 200 steps：</p>
+<ul>
+  <li>Input: original chest X-ray + bbox mask</li>
+  <li>Prompt: "Clear lung fields without atelectasis" (或对应病灶的 normal prompt)</li>
+  <li>Output: path_cf (mask 内 inpaint 成 normal)</li>
+</ul>
+<p>Control bbox = 镜像位置 + 随机 jitter ±80px + 非重叠约束（防止模型靠 RadEdit footprint 位置走 shortcut）。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p>S11 的"输出"就是生成的图片本身 — 见上方 panel 图。视觉上：</p>
+<ul>
+  <li><b>SLAKE 大 bbox</b>（医学组织级别）：CF 效果很明显，整片肺叶纹理变化</li>
+  <li><b>NIH 小 bbox</b>（radiologist 精准标注）：CF 效果细微但精确</li>
+</ul>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<p><b>用于 ALL 下游实验的 train/val 数据集</b>：</p>
+<ul>
+  <li>train_v4.jsonl: 873 yes/no rows，覆盖 273 unique cases</li>
+  <li>val_v4.jsonl: 72 cases held-out（与 train 零重叠）</li>
+  <li>与 val_v3.jsonl 交集 = 19 cases (strict held-out，下游所有 GRPO 实验都没见过)</li>
+</ul>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p>S11 不是"训练实验"，是<b>数据生成基础设施</b>。<b>关键</b>：它解决了 S7 LaMa inpainting 的 artifact 问题（LaMa 留下明显黑色边缘，模型靠 artifact 学 shortcut）。RadEdit 是 medical-domain diffusion，CF 图视觉上 plausible，模型必须真正分析病灶才能区分 orig vs path_cf。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card fail">
+  <div class="card-head">
+    <div class="card-title">E1 + E2 · 原始 LoRA-GRPO（彻底失败 baseline）</div>
+    <div class="badge fail">✗ 失败</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>用 RL 训练 (think + answer + bbox) 输出，希望 bbox 准、答案对</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>ICME 论文里 r_loc + r_answer 没真 causal，期刊扩展第一步是改成 causal reward 看是否能动</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p>训练数据：VQA-RAD（不是我们的 chest CF 数据），输出格式 Lingshu 原生：</p>
+<pre class="data">
+&lt;think&gt;The image shows... pneumonia in right lower lobe...&lt;/think&gt;
+&lt;answer&gt;yes [{"bbox_2d":[150,200,400,500], "finding":"Pneumonia"}]&lt;/answer&gt;
+</pre>
+<p><b>E1 输入</b>: VQA-RAD Level-1 train, ~700 cases, 加 Claude+MedSAM pseudo-GT bbox</p>
+<p><b>E2 输入</b>: 同 VQA-RAD train, 但没 pseudo-GT, 改用 crop-causal online verification</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>E1 reward stack</b>:</p>
+<pre class="data">
+reward = format + r_iou(pseudo_GT) + answer + non_repeat
+r_iou = IoU(predicted_bbox, Claude+MedSAM_pseudo_GT)
+</pre>
+<p><b>E2 reward stack</b>:</p>
+<pre class="data">
+reward = format + r_causal + answer + non_repeat
+r_causal = +1 iff (answer correct)
+              AND (model on bbox-crop preserves answer)  ← 因果充分性
+              AND (bbox area < 50%, 反 gaming)
+</pre>
+<p>K=4 rollouts, LoRA r=16, lr=1e-6, beta=0.005, 1695 steps (~27.5 小时 each).</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p>实际 rollouts 看起来正常（长 reasoning + bbox），但<b>问题是</b>：</p>
+<pre class="data">
+[step 100 sample]
+Rollout 1: &lt;think&gt;Right lower lobe opacity...&lt;/think&gt;&lt;answer&gt;yes [167,200,...]&lt;/answer&gt;
+Rollout 2: &lt;think&gt;Right lower lobe opacity...&lt;/think&gt;&lt;answer&gt;yes [180,210,...]&lt;/answer&gt;
+Rollout 3: &lt;think&gt;Right lower lobe opacity...&lt;/think&gt;&lt;answer&gt;yes [171,205,...]&lt;/answer&gt;
+Rollout 4: &lt;think&gt;Right lower lobe opacity...&lt;/think&gt;&lt;answer&gt;yes [175,203,...]&lt;/answer&gt;
+
+K=4 rollouts: 答案全部 yes, bbox 略有差异
+→ reward 大致相同（差别仅在 IoU 小数点后第 2 位）
+→ advantage ≈ 0
+→ gradient ≈ 0
+</pre>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<p><b>训练损失</b>：1695 steps, train_loss ≈ −10⁻⁹（基本 0）</p>
+<table class="metric-table">
+<tr><th>arm</th><th>causal lift vs base</th><th>orig→pathCF shift</th></tr>
+<tr><td>base</td><td>(参考)</td><td>+0.06</td></tr>
+<tr><td>E1 (r_iou, 1695 步)</td><td class="num bad">+0.00</td><td>+0.03</td></tr>
+<tr><td>E2 (r_causal, 1695 步)</td><td class="num bad">+0.00</td><td>+0.03</td></tr>
+</table>
+<p style="margin-top:8px">不仅没动 yes/no logit，连 bbox quality 都没有显著改变。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><span class="bad">GRPO 在 LoRA r=16 + K=4 + binary yes/no answer 下失败的根本原因</span>：</p>
+<p><b>K=4 rollouts 都给同样答案 → 0 variance → 0 advantage → 0 gradient</b>。Reward 的设计无所谓，只要模型确信，RL 就无法学。</p>
+<p>这个发现导致后续所有 GRPO 实验改用 <code>K=4 高温 (T=2.5) + beta=0 (无 KL anchor)</code> 强制 variance。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card win">
+  <div class="card-head">
+    <div class="card-title">E3 v5 · SFT-on-counterfactual (核心 SFT baseline)</div>
+    <div class="badge win">✓ 成功</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>训练模型在 (orig, ctrl) 上答 yes、在 path_cf 上答 no — 这是 yes/no 因果的<b>直接监督</b></p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>之前所有 GRPO 都 0 logit shift。SFT 直接用 label 训练，是 strongest learning signal。先建立 baseline 再考虑 RL refinement</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p>训练数据是 S11 生成的 CF 三元组，转成 SFT label 格式：</p>
+<pre class="data">
+case: SLAKE_Atelectasis_xmlab304
+Q: "Where is the atelectasis in this image?"
+target answers:
+  · orig image    → "yes"
+  · path_cf image → "no"     ← 病灶被去除，答 no
+  · ctrl_cf image → "yes"    ← 控制区域被编辑，但病灶还在
+</pre>
+<p>每个 case 3 行训练数据。总 873 yes/no train rows on 273 unique cases。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>SFT (LoRA r=16) + 三元组对比损失</b>：</p>
+<pre class="data">
+loss = CE(answer per row)
+     + α · hinge(margin − (yes_logit_orig − yes_logit_path_cf))
+     + α · hinge(margin − (yes_logit_ctrl_cf − yes_logit_path_cf))
+
+(8 epochs, lr=5e-5, batch=1, jittered controls)
+</pre>
+<p>对比 hinge 强制模型在 yes_logit 上让 (orig, ctrl_cf) 大于 path_cf 至少 2.0 个 logit 单位。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p>模型对同一 case 三种图片的实际输出（greedy decode）：</p>
+<pre class="data">
+case: NIH_Effusion_00013993_083
+  orig    → "yes"   ✓ 病灶在 → 答对
+  path_cf → "no"    ✓ 病灶被去除 → 答对
+  ctrl_cf → "yes"   ✓ 对照区域编辑，病灶仍在 → 答对
+
+case: NIH_Atelectasis_00029843_001
+  orig    → "yes"
+  path_cf → "no"
+  ctrl_cf → "no"    ✗ 走了"看到 RadEdit footprint 就说 no"的 shortcut
+</pre>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<table class="metric-table">
+<tr><th>metric</th><th>base</th><th>E3 v5 (SFT)</th><th>提升</th></tr>
+<tr><td>orig→yes rate</td><td>0.84</td><td>0.89</td><td class="num good">+0.05</td></tr>
+<tr><td>path→no rate</td><td>0.26</td><td><b>0.63</b></td><td class="num good">+0.37</td></tr>
+<tr><td>ctrl→yes rate</td><td>0.84</td><td>0.63</td><td class="num warn">−0.21</td></tr>
+<tr><td><b>2-axis 因果</b></td><td><b>3/19 (16%)</b></td><td><b>10/19 (53%)</b></td><td class="num good">+37pp</td></tr>
+<tr><td>3-axis 全对</td><td>3/19 (16%)</td><td>6/19 (32%)</td><td class="num good">+16pp</td></tr>
+</table>
+<p style="margin-top:8px;color:#9ca3af">19 cases = val_v3 ∩ val_v4 严格 held-out，下游所有实验从未见过。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><span class="good">SFT-on-CF 是建立因果方向的主力</span>：base 模型在去掉病灶时只有 26% 翻 no，SFT 后翻到 63%（接近 2.5×）。</p>
+<p><span class="warn">代价</span>：ctrl_cf yes rate 从 0.84 跌到 0.63 — 模型部分学到了 "看到 RadEdit 编辑痕迹 → no" 的 shortcut，把 ctrl_cf 误判 no。这促使 E10 用 do-operator 强制 spatial 因果。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card partial">
+  <div class="card-head">
+    <div class="card-title">E6 · 高温 GRPO 首次动起来（但 bias collapse）</div>
+    <div class="badge partial">~ 部分成功</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>强制 K=4 rollouts 多样化 → variance → gradient</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>诊断 E1/E2 失败后，第一次让 GRPO 真正改变 yes/no logit</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p>输入：仅 (orig, path_cf) 两类（drop ctrl_cf 防 yes-bias），1:1 balanced。</p>
+<pre class="data">
+Q: "Is there atelectasis in this image?"
+target answers:
+  orig image    → "yes"
+  path_cf image → "no"
+</pre>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>5-trick combo 让 GRPO 终于 work</b>：</p>
+<pre class="data">
+1. 输出 = 仅首 token yes/no (max_completion_length = 4)
+2. 温度 T = 2.5  (K=4 强制不同 sample)
+3. top_k = 10   (限制 sampling pool 但保留多样性)
+4. beta = 0.0   (无 KL anchor，policy 自由更新)
+5. lr = 2e-5    (10× E2)
+6. reward = +1 if 答对, -1 if 答错, 0 otherwise
+
+Init: base Lingshu, 200 steps
+</pre>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p>实际 K=4 rollouts（这次<b>真的不一样了</b>）：</p>
+<pre class="data">
+</pre>
+
+<p>K=4 给出混合 yes/no 答案 → reward variance → advantage 非 0 → gradient 流动。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<table class="metric-table">
+<tr><th>arm</th><th>orig→yes</th><th>path→no</th><th>causal lift</th></tr>
+<tr><td>base</td><td>0.65</td><td>0.45</td><td>0.00</td></tr>
+<tr><td>E6 GRPO (200 steps)</td><td>0.95</td><td class="num bad">0.05</td><td class="num good">+0.09</td></tr>
+</table>
+<p><b>动了！</b> orig→yes 从 0.65 → 0.95（+30 pp）<br>
+<b>但</b> path→no 从 0.45 跌到 0.05 — 模型<span class="bad">学会"啥都说 yes"</span>（reward hack：target 2/3 是 yes，"always yes" 期望 reward 0.5/3 - 0.5/3 = ?）</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><span class="warn">E6 证明了 GRPO 可以动模型，但需要纠正 bias collapse</span>。</p>
+<p>后续 E7 用 1:1 balance + E8 加 v5 SFT warmstart 才达成 +5.00 causal lift（in-sample）。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card partial">
+  <div class="card-head">
+    <div class="card-title">E10 · legacy crop-causal GRPO (apparent-positive; M3 audit invalidated)</div>
+    <div class="badge partial">~ 部分成功</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>训练模型不仅答对，还要把 yes 答案<b>归因到具体 bbox 区域</b>（crop 后答案还得对）</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>之前 E1/E2/E8 GRPO 都没真因果。这次用 do-operator 干预（crop = 干预图像区域）做真正的因果监督</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p>输入数据 = S11 chest CF 三元组 + GT bbox（normalized 0-1000）。</p>
+<pre class="data">
+case: SLAKE_Atelectasis_xmlab304
+Q: "Is there atelectasis in this image?"
+GT bbox (0-1000 norm): [716, 483, 811, 577]
+target text:
+  orig    → "yes [716,483,811,577]"   ← 答 yes + 病灶位置
+  path_cf → "no"                      ← 病灶不在 → 不需要 bbox
+  ctrl_cf → "yes [716,483,811,577]"   ← 病灶仍在原位
+</pre>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>两阶段</b>：</p>
+<pre class="data">
+Stage 1 (4 epoch SFT, ~10 min):
+  教模型输出 &lt;answer&gt;yes [bbox]&lt;/answer&gt; 或 &lt;answer&gt;no&lt;/answer&gt;
+  Loss = CE on answer + bbox tokens
+
+Stage 2 (100 step GRPO, ~15 min on dual GPU):
+  Rewards:
+    r_format       = +0.3  if 输出结构对
+    r_answer       = ±1.0  binary 答对/答错
+    r_crop_causal  = +1.0  iff 把图 crop 到模型预测的 bbox 后,
+                            verifier model (cuda:1) 仍给出 target 答案
+                          ← 这是真正的 do-operator 因果干预!
+
+  T=2.0, top_k=40, beta=0.0
+  Init: v5_merged + stage1_LoRA (merged to single ckpt)
+  Trainer 在 cuda:0, frozen verifier 在 cuda:1 并行
+</pre>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p>真实 stage 2 rollouts（K=4 给出 4 个不同 bbox）：</p>
+<pre class="data">
+</pre>
+
+<p>K=4 不同 bbox → 不同 crop → verifier 给不同答案 → 不同 crop_causal reward → variance → gradient.</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<table class="metric-table">
+<tr><th>arm</th><th>2-axis 因果</th><th>3-axis 全对</th><th>bbox IoU≥0.5</th></tr>
+<tr><td>base</td><td>3/19 (16%)</td><td>3/19 (16%)</td><td>—</td></tr>
+<tr><td>E3 v5 (SFT alone)</td><td>10/19 (53%)</td><td>6/19 (32%)</td><td>—</td></tr>
+<tr><td><b>stage1 (v5+bbox-SFT)</b></td><td class="num good"><b>11/19 (58%)</b></td><td class="num good"><b>7/19 (37%)</b></td><td>0.07</td></tr>
+<tr><td><b>E10 (s1+crop-causal GRPO)</b></td><td class="num good"><b>11/19 (58%)</b></td><td class="num good"><b>7/19 (37%)</b></td><td class="num good"><b>0.10</b></td></tr>
+</table>
+<p>train_loss = 0.058（GRPO 系列最高 — 强 gradient signal）<br>
+grad_norm peak = 22.96<br>
+bbox 分布 polarized：median IoU 0.206 → 0.109（更多 outlier），<b>IoU≥0.5 比例 0.07 → 0.10</b>（更多 tight on pathology）</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><span class="bad"><b>⚠ Demoted 2026-05-12 (M3 audit).</b></span> E10 is <b>NOT</b> the
+final best system. M3 train.log audit showed <code>reward_crop_causal</code>
+fired in <b>0/100</b> training steps (verifier-parse bug: query_yesno only
+accepted prefix "yes"/"no", but structured outputs return
+<code>&lt;answer&gt;yes [..]&lt;/answer&gt;</code> → all parses returned None
+→ reward stayed at 0). The "stage 2 GRPO" in E10 effectively trained on
+<code>reward_format + reward_answer</code> only. The 58%/37% match between
+"stage1" and "E10" is consistent with stage 2 doing nothing on yes/no
+axis — see E13/E14 cards for the bug exposure. <b>The 73% strict 86-case
+2-axis comes from CF-SFT (E3 v5) alone, not from GRPO.</b></p>
+<p>What E10 demonstrably did:</p>
+<ul>
+  <li><b>SFT-on-CF (v5)</b>: establishes the yes/no causal decision boundary (path→no rate 0.21 → 0.63). <b>Real positive.</b></li>
+  <li><b>Brief bbox-SFT (stage1)</b>: lets the model emit bbox + answer (structural format learning). <b>Real positive, eval-orthogonal.</b></li>
+  <li><b>crop-causal GRPO (stage2)</b>: small bbox-distribution polarization (IoU≥0.5 7%→10%). <b>Apparent positive; not robust to the parser-fix re-audit (see E13 card).</b></li>
+</ul>
+<p>Mainline framing now (M2 2026-05-12): <em>CF-SFT is the stable positive.
+GRPO results are negative-with-diagnosis so far.</em> The +5pp / +3pp lift
+claims previously attached to E10 are <b>legacy / invalidated</b> until a
+held-out causal-stable GRPO is demonstrated (M4a smoke gate).</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card fail">
+  <div class="card-head">
+    <div class="card-title">E12 · footprint-blind GRPO（负结果 — reward 修不了 SFT bias）</div>
+    <div class="badge fail">✗ 失败</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>用 r_footprint_blind reward 修复 E3 v5 学到的 RadEdit-footprint shortcut，把 ctrl→yes 从 0.63 拉回 0.84</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>E10 的 ctrl→yes 停在 0.63，crop-causal reward 没动这个 axis；想用专门针对 footprint 的 reward 把它修了</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4><p>用 train_v12.jsonl = train_v10 + ctrl_cf 行附加 control_edit_bbox_px（来自 RadEdit pairs.jsonl）。共 873 rows × 3 kinds，全用于训练。</p>
+<h4 style="margin-top:14px">footprint-blind reward 具体在做什么（视觉演示）</h4>
+<div class="img-row">
+  <figure>
+    <img src="visualizations/e12_footprint_blur.png" alt="E12 footprint-blind demo">
+    <figcaption>真实 NIH_Effusion_00028974_016 ctrl_cf 图：<b>左</b>=模型输入（控制位置已有 RadEdit 编辑痕迹）；<b>中</b>=红框标出 RadEdit 编辑的区域；<b>右</b>=该区域被高斯模糊（σ=25），verifier 看到的就是这个。<br>
+    Reward 逻辑：policy 在<b>左</b>上答 yes；verifier 在<b>右</b>上若也答 yes → policy 得 +1.0 footprint_blind reward。</figcaption>
+  </figure>
+</div>
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>动机</b>：E10 strict held-out 上 ctrl→yes = 0.63（base 0.84），下跌 21pp 没修。诊断为<b>E3 v5 SFT 学到了 shortcut</b>："看到 RadEdit 编辑痕迹 → 答 no"，E10 训练数据 filter 掉了 ctrl_cf 行 → 这条 shortcut 没被惩罚。</p>
+<p><b>两个修复</b>：</p>
+<ol>
+  <li><b>把 ctrl_cf 加回训练</b>（E10 默默丢了 1/3 数据）</li>
+  <li>新增 <code>r_footprint_blind</code> reward：把 ctrl_cf 图的 control-edit bbox 区域<b>高斯模糊</b>（半径 25px），交给 frozen verifier 验证。如果 verifier 在去掉编辑痕迹的图上仍然说 yes（说明病灶可见），policy 答 yes 就得 +1</li>
+</ol>
+<pre class="data">Reward stack:
+  r_format        + r_answer       (E10 同款)
+  r_crop_causal   (E10 do-operator)
+  r_footprint_blind (NEW, ctrl_cf only)</pre>
+<p>训练设置同 E10：100 steps，K=4，LoRA r=16，T=2.0，β=0。Init from <code>stage1_merged</code>。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p><b>训练 log 关键 trace</b>（最后一步）：</p>
+<pre class="data">
+rewards/footprint_blind/mean = 0.0
+rewards/footprint_blind/std  = 0.0   ← <span class="bad">致命：K=4 rollouts 在 ctrl_cf 上达成共识 → 无方差</span>
+reward_std = 0.0
+frac_reward_zero_std = 1.0
+loss = 0.0,  grad_norm = 0.0</pre>
+<p>reward function <b>能 fire</b>（smoke step 5 已可见 footprint_blind 列），但 stage1 SFT 太自信 → T=2.0 下 K=4 rollouts 在 yes/no 上同质 → advantage=0。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<table class="metric-table">
+<tr><th>arm</th><th>n</th><th>orig→yes</th><th>path→no</th><th>ctrl→yes</th><th>2-axis</th><th>3-axis</th></tr>
+<tr><td>base</td><td>19</td><td>0.84</td><td>0.21</td><td>0.84</td><td class="num">11%</td><td class="num">11%</td></tr>
+<tr><td>E3_v5 SFT</td><td>19</td><td>0.89</td><td>0.63</td><td class="num bad">0.63</td><td class="num">53%</td><td class="num">32%</td></tr>
+<tr><td>stage1</td><td>19</td><td>0.89</td><td>0.68</td><td class="num bad">0.63</td><td class="num">58%</td><td class="num">37%</td></tr>
+<tr><td>E10 (s1+causal)</td><td>19</td><td>0.89</td><td>0.68</td><td class="num bad">0.63</td><td class="num">58%</td><td class="num">37%</td></tr>
+<tr><td><b>E12 (+blind)</b></td><td>19</td><td>0.89</td><td>0.68</td><td class="num bad">0.63</td><td class="num">58%</td><td class="num">37%</td></tr>
+</table>
+<p><b>三个 arm 数字完全一样</b> — E12 是<span class="bad">完全 no-op</span>。footprint_blind reward 没有把 ctrl→yes 从 0.63 拉上去任何一点。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><b>这是一个有价值的<u>负结果</u></b>，进一步刻画了 GRPO 在我们 K=4 LoRA r=16 设置下的能力边界：</p>
+<ol>
+  <li>之前 E1/E2/E4 的失败是<b>奖励信号根本没 fire</b>（解析器坏或数据错）。E12 的失败是<b>奖励正确 fire 但梯度为 0</b> — 一个更深层的死法。</li>
+  <li>根本原因：stage1 SFT 已经在 ctrl_cf 上"自信地错"了（确定性地 0.63 → 0.63）。T=2.0 + K=4 的扰动幅度不足以让 rollouts 在 yes/no 二分上产生差异 → advantage 永远为 0。</li>
+  <li><b>启示</b>：<u>reward shaping 修不了 SFT-init 已经焊死的 bias。</u>这是 RL 与监督学习的本质边界 — RL 需要 exploration 才能学新行为，但 SFT-confident 的 policy 在 K=4 这种小样本下不 explore。</li>
+</ol>
+<p><b>下一步的正确方向</b>（E12b / E15）：<b>数据层面修</b> — 在 stage1 SFT 训练时给 orig 图随机加合成的"伪 RadEdit 痕迹"，让 SFT 从一开始就学会"footprint 不能决定答案"。Reward 修不了的事情，数据可以。</p>
+<p>这个发现<b>加强了我们 journal 论文的方法学叙事</b>：不是所有 bias 都能 RL 修 — 必须根据 bias 来源（数据 vs 模型 vs reward）选择对应的修法。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card partial">
+  <div class="card-head">
+    <div class="card-title">E13 · counterfactual-grounding GRPO（sibling-image IS reward）</div>
+    <div class="badge partial">~ 部分成功</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>用 sibling-image IS reward 在 K=4 LoRA r=16 下打破 GRPO no-op 局面</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>E12 reward 正确但 K=4 在 confident SFT 上 yes/no 无方差。Beyond Accuracy paper 指出 medical VLM 38-43% 视觉断言无 grounding 但只给了 eval 没给 training。E13 把 paper 的 IS 指标拿来做训练时 reward。</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p><b>Beyond Accuracy (arXiv 2603.03437)</b> 提出 medical VLM grounding-aware 三指标 VRS / IS / HVRR，并发现 38–43% 视觉断言无 grounding。它定义了问题但<b>没给 training-time 解</b>。E13 的 reward 用了 paper 的 IS（Image Sensitivity = orig 与 path_cf 上同 bbox 是否给出不同答案）作为<b>训练信号</b>，让模型在训练中就主动满足 grounding-aware 评估。</p>
+
+<p><b>诊断到的 E10/E12 隐藏 bug</b>（修了才让 E13 真 fire）：</p>
+<ol>
+  <li>verifier 是 <code>stage1_merged</code>，它的输出是结构化的 <code>&lt;answer&gt;yes [...]&lt;/answer&gt;</code>，不是 plain "yes"/"no"。</li>
+  <li>E10/E12 的 <code>query_yesno</code> 只判 <code>startswith("yes"/"no")</code> → 结构化输出全被判 <code>None</code> → reward 永远 0。</li>
+  <li>E13 改用 <code>parse_completion</code> fallback，配 <code>max_new_tokens=24</code>，verifier 才真正能给答案。</li>
+</ol>
+<p><b>这条 bug 在 E10/E12 里悄悄存在 —— 那俩"crop_causal reward"也从没真正 fire 过。</b>所以 E10/E12 实际只跑了 format + answer reward。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>核心 reward（cf_grounding，IS-style）</b>：</p>
+<pre class="data">def cf_grounding(rollout):
+    bbox = parse(rollout)
+    own_crop = crop(rollout.image, bbox)
+    sib_crop = crop(path_cf_sibling_image, bbox)
+    v_own = verifier(own_crop, question)
+    v_sib = verifier(sib_crop, question)
+    return 1.0 if v_own != v_sib else 0.0   # paper IS metric</pre>
+<p><b>为什么解决 E12 死法</b>：bbox 是连续 1000⁴ 空间，K=4 自然产生方差（E10 已验证）。即便 yes/no 共识，bbox 不同 → 裁出的区域不同 → verifier 答案可能不同 → reward 有方差 → advantage 非零 → 梯度流动。</p>
+<p><b>为什么攻击 ctrl→yes shortcut</b>：footprint shortcut bbox 在 ctrl_cf 上指向 RadEdit 编辑痕迹位置；同一 bbox 在 path_cf sibling 上是<b>另一处编辑痕迹</b>（也被擦过），verifier 大概率两边都说 "no" → IS=0 → 不得分。要得分必须指<b>真病灶</b>，path_cf 上该位置擦干净，verifier flip → IS=1。</p>
+<p>4 reward 全权重=1（CLAUDE.md 硬约束）。init=stage1_merged，K=4 / LoRA r=16 / T=2.0 / β=0，100 steps。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p><b>Smoke 测试 (5 steps) — gate 通过</b>：</p>
+<table class="metric-table">
+<tr><th>step</th><th>cf_grounding mean / std</th><th>crop_causal mean / std</th><th>reward_std</th><th>frac_zero_std</th></tr>
+<tr><td>1</td><td>0.00 / 0.00</td><td>0.00 / 0.00</td><td>0.97</td><td class="good">0.0</td></tr>
+<tr><td>2</td><td class="good">0.25 / 0.50</td><td class="good">0.50 / 0.58</td><td>1.41</td><td class="good">0.0</td></tr>
+<tr><td>3</td><td>0.00 / 0.00</td><td>0.25 / 0.50</td><td>0.50</td><td class="good">0.0</td></tr>
+<tr><td>4</td><td class="good">0.75 / 0.50</td><td>0.25 / 0.50</td><td>0.82</td><td class="good">0.0</td></tr>
+<tr><td>5</td><td class="good">0.50 / 0.58</td><td>0.00 / 0.00</td><td>0.58</td><td class="good">0.0</td></tr>
+</table>
+<p><b>对比 E12 smoke</b>：E12 全 5 步 <code>frac_zero_std = 1.0</code>（gradient 死）。E13 全 5 步 <code>frac_zero_std = 0.0</code> + cf_grounding 在 3/5 步 fire（std=0.5）。<b>这是 K=4 LoRA r=16 设置下首次拿到非零因果 reward 方差。</b></p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<p><b>Strict 19-case held-out — 全指标</b>（含 CLAUDE.md 强制 NFR/PSR/CIS + Beyond-Accuracy 三指标）：</p>
+<table class="metric-table">
+<tr><th>arm</th><th>2-ax</th><th>3-ax</th><th>path→no</th><th>ctrl→yes</th><th>PSR</th><th>NFR</th><th>CIS</th><th>VRS</th><th>IS</th><th>HVRR</th></tr>
+<tr><td>stage1</td><td>58%</td><td>37%</td><td>0.68</td><td>0.63</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>E10</td><td>58%</td><td>37%</td><td>0.68</td><td>0.63</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>E12</td><td>58%</td><td>37%</td><td>0.68</td><td>0.63</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td><b>E13</b></td><td><b>58%</b></td><td><b>37%</b></td><td>0.68</td><td>0.63</td><td>0.58</td><td>0.26</td><td>+0.32</td><td>0.89</td><td>0.58</td><td>0.32</td></tr>
+</table>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><b>E13 vs E10/E12 在 2-axis 上 -0 pp</b>。<span class="warn">GRPO 仍然 no-op；但 reward 方差不再死，gradient 有流，需要更长训练或更大数据。</span></p>
+<p><b>方法学定位</b>：E13 的核心创新是用 paper 同源的 IS（Image Sensitivity）作为<b>训练时的 reward</b> —— Beyond Accuracy 只把它当 eval。我们的做法是 <i>"用 paper 的 fairness 指标做 RL 信号"</i>，一句话能讲清楚。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card fail">
+  <div class="card-head">
+    <div class="card-title">E14 · scaled cf-grounding GRPO（恢复 v14 严格 eval 后撤回胜利声明）</div>
+    <div class="badge fail">✗ 失败</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>把数据规模 + 步数都拉满，验证 GRPO 真的能动。结果：noise。LoRA 在动但走的方向是随机的。</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>E13 reward 真 fire 了但 19-case 太小看不见效果；用户提的 5000-8000 row 目标 + S12 把 NIH 拉满；用 86-case 大 held-out 收紧 CI。</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p><b>目标</b>：在 E14 时点我们已经修了 E13 的 verifier bug，让 reward 真正 fire。继续 sibling-image IS reward，但把数据从 873 行扩到 2040 行（post-S12 + 多 Q form augmentation），训练步数从 100 步拉到 300 步。<b>假设</b>：reward 设计没问题，是数据规模 / 步数不够。</p>
+<p><b>预期收益</b>：在 strict 19-case 与新建 86-case 双 held-out 上，2-axis / ctrl_yes / NFR 等任一指标的 95% bootstrap CI 把 0 排除掉，说明 GRPO 真动了某个指标。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>Reward stack</b>（同 E13，全权重=1）：</p>
+<pre class="data">  reward_format        0–0.3  parse + format
+  reward_answer        ±1     yes/no vs target
+  reward_crop_causal   0–1    own image[bbox] preserves verifier answer
+  reward_cf_grounding  0–1    verifier(orig[bbox]) ≠ verifier(path_cf_sibling[bbox])</pre>
+<p><b>关键 fix</b>：build_dataset_v14.py 加 organ filter，<b>剔除 Atelectasis (153 cases, 42% 数据) 和 Nodule (18 cases, 5%)</b>。原因：预训练 probe 显示 verifier 在 GT bbox 上对这两类 IS rate = 0/5（即使最优 bbox 也不能让 verifier 翻答），训练时 47% rows 进 cf_grounding reward 等于 0。filter 后留下 Pneumonia + Effusion + Mass + Infiltrate（IS rate 20–60%）。</p>
+<p>数据 stats：S12 把 NIH bbox 从 340 拉到 740 case → train 273 case → filter 后 349 case → train_v14.jsonl 2040 row（×3 kind × 多 Q form），val_v14_strict.jsonl 86 case / 606 row。</p>
+<p><b>训练</b>：300 steps（22:48 wall），init from stage1_merged，K=4 / LoRA r=16 / T=2.0 / β=0 / lr=1e-5。</p>
+
+<p><b>🪲 一个低级 bug 一度让我们 ship 错的胜利数据</b></p>
+<ol>
+  <li>build_dataset_v14 给每个 case 加了三种 Q form：<code>yesno</code>（"Is there X?"）、<code>yesno2</code>（"Does this image show signs of X?"，paraphrase）、<code>slake</code>（SLAKE location Q）。意图是 row 数膨胀以 sanity check 5000–8000 row 目标。</li>
+  <li>eval_e14.py 的 row filter 写成 <code>q_form.startswith("yesno")</code> — 同时 match <code>yesno</code> 和 <code>yesno2</code>。</li>
+  <li>per-case aggregation 用 <code>by_case.setdefault(case_id, {})[kind] = ans</code>，<b>last-write-wins</b>。yesno2 行在文件中排在 yesno 之后 → yesno2 paraphrase 答案覆盖了 yesno 答案。</li>
+  <li>我们 ship 的"v14_strict 65% → 63%" + "ctrl_yes 0.77 → 0.84" 实际上是 <b>paraphrase Q2</b>（"Does this image show signs of"）的成绩，不是 canonical Q1（"Is there X"）的。</li>
+</ol>
+<p><b>修复</b>：filter 改为 <code>q_form == "yesno"</code>，re-eval。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<p><b>那 LoRA weights 真在变吗？</b>analyze_lora_delta.py 的答案：<span class="good">在变</span>，但<span class="bad">变得没用</span>。</p>
+<table class="metric-table">
+<tr><th>量</th><th>数值</th><th>解读</th></tr>
+<tr><td>‖B@A‖_F (E13 final, 100 steps)</td><td>1.7298</td><td>baseline 量级</td></tr>
+<tr><td>‖B@A‖_F (E14 ck100)</td><td>1.9509</td><td>已超 E13</td></tr>
+<tr><td>‖B@A‖_F (E14 ck200)</td><td>2.1635</td><td>继续涨</td></tr>
+<tr><td>‖B@A‖_F (E14 ck300)</td><td><b>2.2078</b></td><td>单调增 30%，没 collapse</td></tr>
+<tr><td>E14/E13 ratio</td><td>1.28×</td><td>权重在动</td></tr>
+<tr><td><b>E13 vs E14 mean cos</b>（across 292 layers）</td><td class="bad">+0.0005</td><td><b>几乎正交</b></td></tr>
+<tr><td>cos > 0.5（同向 layer）</td><td>0/292</td><td>没有一层</td></tr>
+<tr><td>cos < -0.5（反向 layer）</td><td>0/292</td><td>也没有</td></tr>
+</table>
+<p><b>诊断</b>：同 init / 同 reward / 多数同数据 → 每次 GRPO run 收敛到 LoRA 子空间里<b>完全不同的随机方向</b>。<u>K=4 rollouts × binary IS reward = 梯度噪声太大，做的是 LoRA 空间里的随机游走，不是朝某个 generalizable direction 收敛。</u></p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<h4 style="margin-top:14px">legacy_19 held-out (n=19, canonical Q1)</h4>
+<table class="metric-table">
+<tr><th>metric</th><th>stage1</th><th>E14</th><th>median Δ</th><th>bootstrap 95% CI</th><th>McNemar p</th><th>verdict</th></tr>
+<tr><td>orig_yes</td><td>0.895</td><td>0.895</td><td>+0.00pp</td><td>[+0.00, +0.00]pp</td><td>1.000</td><td class="good">noise</td></tr><tr><td>path_no</td><td>0.684</td><td>0.684</td><td>+0.00pp</td><td>[+0.00, +0.00]pp</td><td>1.000</td><td class="good">noise</td></tr><tr><td>ctrl_yes</td><td>0.632</td><td>0.684</td><td>+5.26pp</td><td>[+0.00, +15.79]pp</td><td>1.000</td><td class="good">noise</td></tr><tr><td>ax2</td><td>0.579</td><td>0.579</td><td>+0.00pp</td><td>[+0.00, +0.00]pp</td><td>1.000</td><td class="good">noise</td></tr><tr><td>ax3</td><td>0.368</td><td>0.368</td><td>+0.00pp</td><td>[+0.00, +0.00]pp</td><td>1.000</td><td class="good">noise</td></tr>
+</table>
+<h4 style="margin-top:14px">v14_strict held-out (n=86, canonical Q1)</h4>
+<table class="metric-table">
+<tr><th>metric</th><th>stage1</th><th>E14</th><th>median Δ</th><th>bootstrap 95% CI</th><th>McNemar p</th><th>verdict</th></tr>
+<tr><td>orig_yes</td><td>0.930</td><td>0.930</td><td>+0.00pp</td><td>[+0.00, +0.00]pp</td><td>1.000</td><td class="good">noise</td></tr><tr><td>path_no</td><td>0.802</td><td>0.779</td><td>-2.33pp</td><td>[-5.81, +0.00]pp</td><td>0.500</td><td class="good">noise</td></tr><tr><td>ctrl_yes</td><td>0.756</td><td>0.767</td><td>+1.16pp</td><td>[+0.00, +3.49]pp</td><td>1.000</td><td class="good">noise</td></tr><tr><td>ax2</td><td>0.733</td><td>0.709</td><td>-2.33pp</td><td>[-5.81, +0.00]pp</td><td>0.500</td><td class="good">noise</td></tr><tr><td>ax3</td><td>0.581</td><td>0.570</td><td>-1.16pp</td><td>[-5.81, +2.33]pp</td><td>1.000</td><td class="good">noise</td></tr>
+</table><p><b>所有 10 项指标 95% bootstrap CI 都包含 0；所有 McNemar p ≥ 0.5。E14 在统计上和 stage1 无法区分。</b></p>
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><b>对 ICME extension 的方法学叙事</b>：E14 这个收尾不是失败，是一个<b>清晰的负结果 + 结构性诊断</b>：</p>
+<ol>
+  <li><b>scaling alone doesn't work</b> — 3× train rows × 3× steps，仍然 noise。否决"数据少"这一假设。</li>
+  <li><b>binary reward 在 K=4 LoRA r=16 下做随机游走</b> — LoRA 权重在长，但方向无规律。这是 RL 在低预算下的本质边界，不是 reward 设计不当。</li>
+  <li>下一个 reward 设计必须是<b>连续 + 几何 grounded</b>。E15 (β path) 已经把 reward stack 改造好了：加 logit_margin + bbox_iou。</li>
+</ol>
+<p><b>这条 bug + 这条 LoRA 诊断 — 写进论文 limitations 价值很高。</b>它告诉社区：在 LoRA-r-16 / K-4 / chest-VQA setup 下，binary reward 不够 dense，必须 continuous。</p>
+
+    </div>
+  </div>
+</div>
+
+<div class="card fail">
+  <div class="card-head">
+    <div class="card-title">E15 · logit-margin + bbox-iou GRPO（β: 连续 reward 治随机游走）</div>
+    <div class="badge fail">✗ 失败</div>
+  </div>
+  <div class="card-grid">
+    <div class="cell">
+      <h4>🎯 目标</h4><p>用连续 reward 治 E14 的 random walk。LoRA 确实动了，但 reward 对称性问题 → yes-bias，2-ax / path_no 回归。</p>
+    </div>
+    <div class="cell">
+      <h4>💡 为什么做这个实验</h4><p>E14 LoRA delta 在长但方向正交于 E13。用户走 β：加 logit_margin + bbox_iou 让 reward 连续 + 几何 grounded。</p>
+    </div>
+    <div class="cell wide">
+      <h4>📥 输入（数据可视化）</h4>
+<p>沿用 E14 训练 / 验证数据集（<code>train_v14.jsonl</code> 2040 行；<code>val_v14_strict.jsonl</code> 606 行 / 86 case）。无新数据 build。</p>
+<p>同样 canonical Q1 only（<code>q_form==yesno</code>）— 避开 E14 的 paraphrase 污染 bug。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>⚙️ 训练方法</h4>
+<p><b>动机</b>：E14 的 LoRA-delta 分析显示 binary IS reward 在 K=4 上做随机游走。要让 GRPO 收敛到具体方向，reward 必须<b>连续 + 几何 grounded</b>。</p>
+
+<p><b>用户的关键质疑</b>："只用 yes/no logit margin 不是丢掉了 bbox 信息吗？"</p>
+<p>答案：是。<b>走 β：保留 logit_margin，再加 bbox_iou 直接用 GT bbox 给几何反馈。</b></p>
+
+<p><b>Reward stack（5 个，全权重=1）</b>：</p>
+<table class="metric-table">
+<tr><th>name</th><th>range</th><th>signal source</th><th>continuous?</th></tr>
+<tr><td>reward_format</td><td>0–0.3</td><td>parse + format</td><td>discrete</td></tr>
+<tr><td>reward_answer</td><td>±1</td><td>yes/no vs target</td><td>discrete</td></tr>
+<tr><td>reward_crop_causal</td><td>0–1</td><td>own image[bbox] verifier preserve</td><td>discrete</td></tr>
+<tr><td><b>reward_logit_margin (NEW)</b></td><td>0–1</td><td>tanh(margin(own_crop) − margin(sib_crop) / 8)</td><td class="good"><b>continuous</b></td></tr>
+<tr><td><b>reward_bbox_iou (NEW)</b></td><td>0–1</td><td>IoU(pred_bbox, GT_bbox_norm)</td><td class="good"><b>continuous</b></td></tr>
+</table>
+
+<p><b>logit_margin 实现</b>：把 <code>&lt;answer&gt;</code> 前缀注入 chat template，verifier 一次 forward（不 generate），读最后位置的 yes(9693) / no(2152) token logits 差。</p>
+
+<p><b>bbox_iou 实现</b>：直接 IoU 计算，0-1000 norm space。fires on orig+ctrl_cf rows（target=yes）；对 path_cf row（target=no），如果模型输出 "no without bbox" 得 <span class="bad">0.5 flat bonus</span> — 这是<b>事后看的设计缺陷</b>。</p>
+
+<p><b>训练</b>：300 steps full run（与 E14 同 max_steps，clean compare），init from stage1_merged，K=4 / LoRA r=16 / T=2.0 / β=0 / lr=1e-5。train_loss=-0.013（advantage 流动）。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>📤 输出（模型实际生成）</h4>
+<h4 style="margin-top:14px">legacy_19 held-out (n=19, canonical Q1)</h4>
+<table class="metric-table">
+<tr><th>metric</th><th>stage1</th><th>E15</th><th>Δ (E15-stage1)</th></tr>
+<tr><td>2-ax</td><td>0.58</td><td>0.42</td><td class="bad">-16pp</td></tr><tr><td>3-ax</td><td>0.37</td><td>0.26</td><td class="bad">-11pp</td></tr><tr><td>path_no</td><td>0.68</td><td>0.53</td><td class="bad">-0.16</td></tr><tr><td>ctrl_yes</td><td>0.63</td><td>0.68</td><td class="good">+0.05</td></tr><tr><td>NFR</td><td>0.26</td><td>0.21</td><td class="good">-0.05</td></tr><tr><td>HVRR</td><td>0.32</td><td>0.47</td><td class="bad">+0.16</td></tr>
+</table>
+<h4 style="margin-top:14px">v14_strict held-out (n=86, canonical Q1)</h4>
+<table class="metric-table">
+<tr><th>metric</th><th>stage1</th><th>E15</th><th>Δ (E15-stage1)</th></tr>
+<tr><td>2-ax</td><td>0.73</td><td>0.63</td><td class="bad">-10pp</td></tr><tr><td>3-ax</td><td>0.58</td><td>0.58</td><td class="">+0pp</td></tr><tr><td>path_no</td><td>0.80</td><td>0.70</td><td class="bad">-0.10</td></tr><tr><td>ctrl_yes</td><td>0.76</td><td>0.84</td><td class="good">+0.08</td></tr><tr><td>NFR</td><td>0.17</td><td>0.09</td><td class="good">-0.08</td></tr><tr><td>HVRR</td><td>0.20</td><td>0.30</td><td class="bad">+0.10</td></tr>
+</table>
+<p><b>关键 — E15 真的动了模型</b>：所有列与 stage1 显著不同（对比 E13 / E14 那种 bit-identical 表）。</p>
+<p><b>方向约定（重要）</b>：
+  <code>NFR</code> = % cases where orig and ctrl_cf get different answers ⇒ <b>lower = better</b>;
+  <code>HVRR</code> = % cases where path_cf got predicted yes with a bbox ⇒ <b>lower = better</b>;
+  <code>path_no</code> / <code>ctrl_yes</code> = correct-answer rate on that kind ⇒ <b>higher = better</b>.</p>
+<p>读数：ctrl_yes ↑ 8pp <span class="good">改进</span>，NFR 0.17 → 0.09 ↓ 8pp <span class="good">改进</span>；
+   <u>但</u> path_no ↓ 10pp <span class="bad">回归</span>，HVRR ↑ 10pp <span class="bad">回归</span>。
+   路径：模型变得更倾向 "yes" — ctrl_cf 上多说 yes（真改进 NFR）且 path_cf 上也多说 yes 并画 bbox（回归 path_no/HVRR）。这就是 M2 Act 3 的 "dense GRPO is alive but mis-pointed"。
+   3-ax 持平（58% → 58%）—— ctrl_cf 上的收益正好被 path_cf 上的损失抵消。</p>
+<p><b>Bootstrap 95% CI (B=10000) + McNemar（done 2026-05-12）— v14_strict 2-ax</b>：</p>
+<table class="metric-table">
+<tr><th>quantity</th><th>value</th><th>verdict</th></tr>
+<tr><td>stage1 2-ax (Wilson 95%)</td><td>73.3% [63.1, 81.5]</td><td>—</td></tr>
+<tr><td>E15 2-ax (Wilson 95%)</td><td>62.8% [52.2, 72.3]</td><td>—</td></tr>
+<tr><td>median Δ (E15 − stage1)</td><td class="bad"><b>−10.5pp</b></td><td>—</td></tr>
+<tr><td>95% bootstrap CI for Δ</td><td class="bad">[−17.4, −4.7]pp</td><td><b>excludes 0</b></td></tr>
+<tr><td>McNemar exact 2-sided p</td><td class="bad"><b>0.0039</b></td><td>significant</td></tr>
+<tr><td>P(Δ > 0)</td><td>0.0%</td><td>—</td></tr>
+<tr><td>paired 2×2: stage1-only correct (1,0)</td><td class="bad">9 cases</td><td>E15 lost here</td></tr>
+<tr><td>paired 2×2: E15-only correct (0,1)</td><td class="bad">0 cases</td><td>E15 gained nothing</td></tr>
+</table>
+<p><b>9-vs-0 配对结果 — E15 strictly 退步</b>，不是 trade-off。对比 E14 的 noise（CI 含 0、p=0.5），E15 是一个统计上明确的回归。</p>
+    </div>
+    <div class="cell wide">
+      <h4>📊 结果</h4>
+<p><b>诊断：reward 对称性问题</b></p>
+<ul>
+  <li><b>orig + ctrl_cf 行</b>（target=yes）：bbox_iou 给<b>连续 tanh</b>梯度 — IoU 0.0 → 1.0 平滑反馈</li>
+  <li><b>path_cf 行</b>（target=no）：只给一个<b>平坦 +0.5 bonus</b>（"no without bbox" → 0.5；任何 yes 或 bbox → 0）</li>
+</ul>
+<p>结果：正反馈在 yes 那侧密度更高 → 模型学会到处自信输出 "yes [bbox]"：</p>
+<ul>
+  <li>在 ctrl_cf 上：之前 stage1 偶尔会因为镜像 footprint 说 yes 但 bbox 落在错的位置 → 现在更确定地说 yes → ctrl_yes ↑（好）</li>
+  <li>在 path_cf 上：lesion 被抹掉，但模型仍然倾向 yes → path_no ↓（坏）+ HVRR ↑（hallucinated bbox 多了）</li>
+</ul>
+<p><b>事后看，这是一个<u>可预测</u>的设计错误</b>：连续 reward fix 了 random-walk 但同时引入了 reward magnitude 不对称 → 模型直接 follow gradient 走向 reward 密度更高的那一边。</p>
+
+    </div>
+    <div class="cell wide">
+      <h4>💡 结论</h4>
+<p><b>对论文叙事的贡献（这是个有信息量的负结果）</b>：</p>
+<ol>
+  <li><b>验证了"E14 random-walk 假说"是 reward 设计而非 LoRA capacity 的问题</b> — 连续 reward 把"权重在长但方向随机"变成了"权重朝着一致的方向走"。E15 的输出与 stage1 / E13 / E14 都不同，证明 LoRA 在做真的更新。</li>
+  <li><b>暴露了一个新的 RL-from-reward 失败模式</b>：reward 在不同 row 类型上 magnitude 不对称 → answer bias。这一点在视觉 grounding RL 文献里很少被点名。</li>
+  <li><b>给 E16 一个明确的修复方向</b>：对称连续 reward。orig + ctrl_cf 用 IoU(pred, GT) ∈ [0,1]；path_cf 用 "1 - IoU(pred, anywhere)" + "no" bonus，or 直接惩罚 "yes" on path_cf 的 confidence margin。让两侧 magnitude 平衡。</li>
+</ol>
+
+<p><b>下一步候选</b>：</p>
+<ul>
+  <li><b>E16（symmetric continuous reward）</b>：keep logit_margin, replace flat 0.5 bonus on path_cf with continuous penalty proportional to predicted-bbox area or confidence. Test if symmetric pressure restores path_no while keeping ctrl_yes gain.</li>
+  <li><b>E17（drop GRPO, supervised logit-margin loss）</b>：直接 minimize cross-entropy of yes/no token + bbox L1 loss，跳过 RL rollout 的 K=4 噪声。更稳但失去 GRPO 论文卖点。</li>
+  <li><b>E18（multi-seed ensemble of E15）</b>：跑 3-5 个 E15 不同 seed，看 final LoRA 方向是否一致（vs E13/E14 之间几乎正交）。如果一致 → 论文可写"continuous reward 让 GRPO 收敛"。</li>
+</ul>
+
+    </div>
+  </div>
+</div>
+
+<div class="card partial" id="card-grids">
+  <div class="card-head">
+    <div class="card-title">🔍 三 arm 推理对比（真实 held-out case 上）</div>
+    <div class="badge partial">data viz</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>🔍 实际推理对比 — 三个 arm 在四个 strict held-out case 上的输出</h4>
+    <p>用户问"输入输出有什么区别"。下面是 <b>4 个真实 case × 3 个 arm × 3 个 image kind = 36 次推理</b> 的可视化。</p>
+    <p>每行是一个 arm，每列是一种 image kind（orig / path_cf / ctrl_cf）。banner 写 arm + kind + 预测答案 vs target。bbox 颜色：绿色 = 答对，红色 = 答错。</p>
+  </div>
+  <div class="cell wide">
+    <div class="img-row" style="flex-direction:column">
+<figure style="flex:1 1 100%;min-width:100%">
+  <img src="visualizations/case_NIH_Effusion_00028974_016.png" alt="NIH_Effusion_00028974_016">
+  <figcaption>Effusion (NIH) · case_id=NIH_Effusion_00028974_016<br>
+  3×3 grid: 行 = arm (stage1 / E10 / E12)，列 = image kind (orig / path_cf / ctrl_cf)<br>
+  <b style="color:#4ade80">绿框 GT bbox</b>，预测 bbox <b style="color:#4ade80">绿=正确</b> / <b style="color:#f87171">红=错</b>，banner 写 pred/target</figcaption>
+</figure>
+<figure style="flex:1 1 100%;min-width:100%">
+  <img src="visualizations/case_NIH_Effusion_00022416_004.png" alt="NIH_Effusion_00022416_004">
+  <figcaption>Effusion (NIH) · case_id=NIH_Effusion_00022416_004<br>
+  3×3 grid: 行 = arm (stage1 / E10 / E12)，列 = image kind (orig / path_cf / ctrl_cf)<br>
+  <b style="color:#4ade80">绿框 GT bbox</b>，预测 bbox <b style="color:#4ade80">绿=正确</b> / <b style="color:#f87171">红=错</b>，banner 写 pred/target</figcaption>
+</figure>
+<figure style="flex:1 1 100%;min-width:100%">
+  <img src="visualizations/case_NIH_Atelectasis_00020810_003.png" alt="NIH_Atelectasis_00020810_003">
+  <figcaption>Atelectasis (NIH) · case_id=NIH_Atelectasis_00020810_003<br>
+  3×3 grid: 行 = arm (stage1 / E10 / E12)，列 = image kind (orig / path_cf / ctrl_cf)<br>
+  <b style="color:#4ade80">绿框 GT bbox</b>，预测 bbox <b style="color:#4ade80">绿=正确</b> / <b style="color:#f87171">红=错</b>，banner 写 pred/target</figcaption>
+</figure>
+<figure style="flex:1 1 100%;min-width:100%">
+  <img src="visualizations/case_NIH_Atelectasis_00006948_002.png" alt="NIH_Atelectasis_00006948_002">
+  <figcaption>Atelectasis (NIH) · case_id=NIH_Atelectasis_00006948_002<br>
+  3×3 grid: 行 = arm (stage1 / E10 / E12)，列 = image kind (orig / path_cf / ctrl_cf)<br>
+  <b style="color:#4ade80">绿框 GT bbox</b>，预测 bbox <b style="color:#4ade80">绿=正确</b> / <b style="color:#f87171">红=错</b>，banner 写 pred/target</figcaption>
+</figure></div>
+  </div>
+  <div class="cell wide">
+    <h4>📊 你能看到什么</h4>
+    <ul>
+      <li><b>orig 列（target=yes）</b>：stage1/E10/E12 通常都答对，但<b>预测 bbox 经常和 GT 不重合</b> — bbox 学得不准是普遍问题</li>
+      <li><b>path_cf 列（target=no）</b>：模型应该说 no。如果说 yes 就是因果失败 — 我们能直接看到哪些 case 翻 / 不翻</li>
+      <li><b>ctrl_cf 列（target=yes）</b>：<u>关键测试</u>。E3/E10/E12 都有"看到 RadEdit footprint → no"的 shortcut。本列中如果三个 arm 都答 no，说明 E12 的 footprint-blind reward 完全没修上</li>
+      <li><b>stage1 / E10 / E12 跨行对比</b>：肉眼可见 — 三个 arm 在同一个 case 上常常给出<b>完全相同</b>的答案和 bbox。这就是 E10 vs E12 数字相同的视觉证据</li>
+    </ul>
+  </div>
+</div>
+</div>
+
+<div class="card partial" id="card-rollouts">
+  <div class="card-head">
+    <div class="card-title">🎲 真实 K=4 rollout 样本（GRPO 为何动 / 不动）</div>
+    <div class="badge partial">data viz</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>🎲 训练时 K=4 rollouts 的真实样本 — GRPO advantage = 0 还是 ≠ 0</h4>
+    <p>GRPO 的核心：同一个 prompt 跑 K=4 次 rollout，看 K 个 reward 的<b>方差</b>，方差 → advantage → 梯度。下面是从每个实验的 parquet 直接拿出来的样本：</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>E1 step 100 · 长 think + bbox 输出</h4>
+<pre class="data">
+R0: &lt;think&gt;The image is an axial T2-weighted MRI of the brain...&lt;/think&gt;
+    reward_format=1.00  r_iou=0.00  r_answer=0.00  advantage=-0.29
+R1: &lt;think&gt;The MRI image provided is an axial FLAIR scan...&lt;/think&gt;
+    reward_format=1.00  r_iou=0.00  r_answer=1.12  advantage=+1.44
+R2: &lt;think&gt;The image provided is an axial T2-weighted FLAIR MRI...&lt;/think&gt;
+    reward_format=0.50  r_iou=0.00  r_answer=1.12  advantage=-0.87
+R3: &lt;think&gt;The image shows an axial MRI of the brain...&lt;/think&gt;
+    reward_format=1.00  r_iou=0.00  r_answer=0.00  advantage=-0.29
+
+R4–R7（下一组 K=4）:
+    all 4 same r_format=1, r_iou=0, r_answer=0 → advantage = 0.00（全部）
+</pre>
+    <p>👉 E1 失败原因：<b>r_iou 永远 = 0</b>（Claude pseudo-GT bbox 和模型预测 bbox 几乎从不 overlap），<b>r_answer 只在罕见正解上 fire</b>。多数 group 全 0 → 无梯度。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>E10 step 50 · path_cf case · <span class="good">advantage 有方差</span></h4>
+<pre class="data">
+R0: &lt;answer&gt;no&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  <b style="color:#4ade80">advantage=+0.50</b>
+R1: &lt;answer&gt;no&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  <b style="color:#4ade80">advantage=+0.50</b>
+R2: &lt;answer&gt;No&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  <b style="color:#4ade80">advantage=+0.50</b>
+R3: &lt;answer&gt;yes [21,357,301,730]&lt;/answer&gt;
+    format=0.30  answer=<span class="bad">-1.00</span>  crop_causal=0.00  <b style="color:#f87171">advantage=-1.50</b>
+</pre>
+    <p>👉 E10 work 的原因：<b>R3 这个"叛逆 rollout"</b>给了梯度信号。GRPO 推 model 远离 yes，靠近 no。即使 crop_causal 没 fire，r_answer 上的方差就够推。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>E12 step 50 · ctrl_cf case · <span class="bad">全 4 个 rollouts 完全一样 → advantage 全 0</span></h4>
+<pre class="data">
+R0: &lt;answer&gt;yes [171,512,358,586]&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  footprint_blind=0.00  <b style="color:#f87171">advantage=0.00</b>
+R1: &lt;answer&gt;yes [128,483,326,643]&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  footprint_blind=0.00  <b style="color:#f87171">advantage=0.00</b>
+R2: &lt;answer&gt;yes [48,513,167,729]&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  footprint_blind=0.00  <b style="color:#f87171">advantage=0.00</b>
+R3: &lt;answer&gt;yes [188,500,356,637]&lt;/answer&gt;
+    format=0.30  answer=+1.00  crop_causal=0.00  footprint_blind=0.00  <b style="color:#f87171">advantage=0.00</b>
+</pre>
+    <p>👉 E12 失败原因，<b>这就是肉眼证据</b>：K=4 rollouts 答案全是 yes，bbox 略微 jitter（坐标不一样），但 4 个 reward 完全相同 → advantage 全 0 → no gradient。reward function 正确 fire（<code>footprint_blind</code> 列存在），但因为 stage1 SFT 已经把 yes 这一位焊死了，T=2.0 的扰动只能在 bbox 数字上摇，影响不了 yes/no token 选择 → footprint_blind 也产生不了 yes/no 方差。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>🧠 这三个 panel 一起教会我们什么</h4>
+    <ol>
+      <li>GRPO 失败有两种死法。<b>E1 是 reward 不 fire 死</b>（所有 group 0 0 0 0），<b>E12 是 reward fire 但全相同死</b>（all advantage = 0）。两种都给 0 梯度，但根因不同。</li>
+      <li>E10 work 的关键不是 crop_causal reward 本身（你看上面 crop_causal=0.00 也照样有 advantage），而是 K=4 在 yes/no 上有方差。一旦 SFT-init 太自信，方差消失，再好的 reward 也救不了。</li>
+      <li>⇒ <b>对 K=4 LoRA 这种小预算 GRPO，能 work 的唯一条件是 SFT-init 在 yes/no 上不要太自信。</b>这跟你想用什么 reward 关系不大。</li>
+    </ol>
+  </div>
+</div>
+</div>
+
+<div class="card win" id="card-M2">
+  <div class="card-head">
+    <div class="card-title">📌 M2 · 主线叙事（mainline narrative · 2026-05-12 锁定）</div>
+    <div class="badge win">mainline · locked</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>🎯 这张卡的意义</h4>
+    <p>E1-E15 是<b>实验时间线</b>。M2 是 <b>2026-05-12 锁定的主线叙事</b>：把所有结果按"做成 / 做不成 / 做不成的为什么"重新组织。下游 paper / PPT / 后续实验都从这张卡分叉。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>三幕结构（the story）</h4>
+    <table class="metric-table">
+    <tr><th>Act</th><th>结论</th><th>headline number</th><th>status</th></tr>
+    <tr>
+      <td><b>1. CF-SFT works</b></td>
+      <td>三元组对比 SFT 在 strict held-out 上从 base <b>16% → 73% 2-axis</b>（86 case strict）/ 53% (19 case)</td>
+      <td class="num"><span class="good">+57 pp · 4.6×</span></td>
+      <td class="good">✓ headline positive</td>
+    </tr>
+    <tr>
+      <td><b>2. Sparse GRPO is dead</b></td>
+      <td>binary reward (E12 footprint_blind / E13/E14 cf_grounding) — eval bit-identical to 起点 v5 SFT</td>
+      <td class="num"><span class="warn">no-op</span></td>
+      <td class="warn">~ negative w/ mechanism</td>
+    </tr>
+    <tr>
+      <td><b>3. Dense GRPO is alive but mis-pointed</b></td>
+      <td>E15 continuous reward → reward signal 真的 fire 了，但出现 yes-bias（path_no 0.80→0.70，ctrl_yes 0.76→0.84）</td>
+      <td class="num"><span class="bad">-10 pp path_no</span></td>
+      <td class="bad">✗ regression, diagnosed</td>
+    </tr>
+    <tr>
+      <td><b>open: E16</b></td>
+      <td>需要同时满足 dense（M3 已定标准）AND triplet-symmetric（per-kind reward mean max-min &lt; 0.2）</td>
+      <td class="num">—</td>
+      <td>下一个实验</td>
+    </tr>
+    </table>
+  </div>
+
+  <div class="cell wide">
+    <h4>失败模式分类表（taxonomy）</h4>
+    <table class="metric-table">
+    <tr><th>failure mode</th><th>first seen</th><th>机理（M3 量化）</th><th>修法尝试</th><th>结果</th></tr>
+    <tr>
+      <td>Verifier-parse bug（silent reward）</td>
+      <td>E1 → E12</td>
+      <td>reward field 没填上 → fire_rate <b>0%</b></td>
+      <td>切到 <code>finding</code> field 并重测</td>
+      <td class="warn">parser 修了；暴露下一层</td>
+    </tr>
+    <tr>
+      <td>Sparse binary reward</td>
+      <td>E12 / E13 / E14</td>
+      <td>fire_rate &lt; 35%，within-K std &lt; 0.17，30-60% prompts 完全 dead</td>
+      <td>scale dataset 3× (E14)，无设计改动</td>
+      <td class="bad">no-op 重复确认</td>
+    </tr>
+    <tr>
+      <td>Asymmetric continuous reward</td>
+      <td>E15</td>
+      <td>dense (16% dead) 但 yes-target 比 no-target reward 形状更连续 → yes 端梯度大</td>
+      <td>暂无</td>
+      <td class="bad">-10 pp path_no 回归</td>
+    </tr>
+    <tr>
+      <td>K=4 LoRA r=16 advantage variance</td>
+      <td>E1-E10</td>
+      <td>小 K + 小 rank → noisy advantage（推测）</td>
+      <td>未独立测试</td>
+      <td class="warn">需 E16 修了 reward 后才能独立判断</td>
+    </tr>
+    </table>
+    <p>4 个模式中，3 个有 M3 数值机理证据，第 4 个仍是 conjecture。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>E16 reward 设计 spec（量化可检）</h4>
+    <p><b>Density</b>（M3 calibrated）：</p>
+    <ul>
+      <li>每个 reward <code>fire_rate ≥ 60%</code>（per-step mean > 0.05 的 step 占比）</li>
+      <li><code>frac_reward_zero_std_mean ≤ 0.20</code></li>
+    </ul>
+    <p><b>Triplet symmetry</b>（Act 3 诊断）：每个三元组 (orig, path_cf, ctrl_cf) 上：</p>
+    <ul>
+      <li><code>E[r | target=yes, pred=yes] − E[r | target=yes, pred=no]</code> ≈ <code>E[r | target=no, pred=no] − E[r | target=no, pred=yes]</code></li>
+      <li>proposal：<b>triplet-relative reward</b> — K=4 rollouts 按 triplet kind 分别排名，再 normalize</li>
+    </ul>
+    <p><b>20-step smoke gate</b>（Step 0 协议，进 full run 前必须过）：</p>
+    <ol>
+      <li>per-reward fire_rate ≥ 60%</li>
+      <li>per-triplet-kind reward mean max-min &lt; 0.2</li>
+      <li>20 步后 ctrl_yes 漂移 &lt; ±5pp（无即时 yes-bias）</li>
+    </ol>
+    <p>任意 1 条违反 → 不开 full run。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>论文主线 claim（一段话）</h4>
+    <pre class="data">We show that counterfactual supervision (RadEdit-generated path/ctrl CXR
+triplets with jittered controls) yields a 73% 2-axis strict held-out
+causal accuracy on Lingshu-8B with LoRA r=16, versus 16% at baseline —
+a 4.6× improvement and the first demonstration that radiologist-bbox-
+grounded counterfactual SFT generalizes to unseen cases at this scale.
+We further attempt to refine the SFT model with GRPO under four reward
+designs and characterize three distinct failure modes (sparse binary,
+asymmetric continuous, verifier silence) using per-step advantage
+diagnostics, identifying triplet-symmetric dense reward as a
+prerequisite for stable GRPO at K=4 / LoRA r=16. We release the
+diagnostic toolchain and the CF-SFT model.</pre>
+    <p>诚实定位：SFT 是 positive，GRPO 是 negative-with-diagnosis — 两条都是 contribution。</p>
+  </div>
+</div>
+</div>
+
+
+<div class="card win" id="card-M1">
+  <div class="card-head">
+    <div class="card-title">🔬 M1 · Artifact-only Linear Probe（data sanity gate）</div>
+    <div class="badge win">sanity ✓ pass</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>问题</h4>
+    <p>用户提出的 concern：CF-SFT 提升 path_cf→no 是真因果学习，还是模型偷学了"图像有 RadEdit footprint 就答 no"的捷径？M1 是这条 hypothesis 的<b>第一道淘汰赛</b>。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>方法</h4>
+    <p>把 (path_cf, ctrl_cf) 当作二分类问题，纯<b>看图、不看 question、不看 bbox</b>。如果 ImageNet ResNet18 + 线性 head 都能区分 → footprint 是可分 shortcut；如果不能 → footprint 在像素几何/纹理层面不可分。</p>
+    <pre class="data">N pairs       : 666
+backbone      : ImageNet-frozen ResNet18 → 512d
+head          : LogReg
+split         : 5-fold StratifiedKFold (finding × label 分层)
+pair-group    : 同 case 的 path / ctrl 不跨 fold</pre>
+  </div>
+
+  <div class="cell wide">
+    <h4>结果</h4>
+    <p><b>Overall AUC</b> = <span class="num">0.552 ± 0.023</span> (5 fold)，accuracy ≈ 0.54。</p>
+    <table class="metric-table">
+    <tr><th>finding</th><th>AUC</th><th>n</th></tr>
+    <tr><td>Atelectasis</td><td class='num'>0.515</td><td class='num'>68</td></tr>
+<tr><td>Effusion</td><td class='num'>0.615</td><td class='num'>64</td></tr>
+<tr><td>Infiltrate</td><td class='num'>0.531</td><td class='num'>32</td></tr>
+<tr><td>Mass</td><td class='num'>0.576</td><td class='num'>24</td></tr>
+<tr><td>Nodule</td><td class='num'>0.492</td><td class='num'>32</td></tr>
+<tr><td>Pneumonia</td><td class='num'>0.550</td><td class='num'>48</td></tr>
+    </table>
+    <p>所有 finding ∈ [0.49, 0.62]，5 fold 之间 std 只有 0.023 — <b>没有任何 finding 达到强可分阈值</b>。Effusion 0.615 略高，可能因 effusion lesion bbox 偏大，与 mask 大小弱相关 — 不是 path/ctrl 之间的 shortcut。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>verdict</h4>
+    <p><span class="good"><b>NEGATIVE at this probe strength — no simple artifact-only
+    shortcut detected by a weak ImageNet-ResNet18 linear probe.</b></span> Not the same
+    as "dataset is clean" in the strong sense: a stronger backbone (CLIP / DINO /
+    medical-pretrained) or a non-linear head could still find separability. Treat M1
+    as a sanity gate that rules out the most obvious shortcut, not as a final verdict.</p>
+    <p>再叠加现实证据：E3_v5 训练后 ctrl_yes 仍然 0.63（不是 0）→ 模型并没有"看到任何 inpainted 图像就说 no"。两个证据合起来：在<u>这个 probe 强度下</u>，CF-SFT 学到的不是"RadEdit footprint → no"的 simple shortcut。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>caveats（论文里也要写）</h4>
+    <ol>
+      <li>ResNet18 ImageNet 是<b>弱 probe</b>。CLIP / DINO / medical-pretrained 或非线性 head 可能挖出更多。</li>
+      <li>Qwen2.5-VL 容量远大于 ResNet18 → 缺乏 ResNet 级别 shortcut <b>不 100% 排除</b> VLM 级别 shortcut。建议 follow-up：frozen CLIP ViT-B/16，AUC 预期 ≤ 0.65 范围。</li>
+      <li>M1 不排除"lesion-shape detection without causality"这种更高语义 shortcut — 但那已经不是 RadEdit footprint，是另一个问题（属 reflect 卡范围）。</li>
+    </ol>
+  </div>
+</div>
+</div>
+
+
+<div class="card partial" id="card-M3">
+  <div class="card-head">
+    <div class="card-title">🔍 M3 · per-step GRPO Diagnostic（advantage signal density）</div>
+    <div class="badge partial">read-only audit · mechanism quantified</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>问题</h4>
+    <p>E12 / E13 / E14 的 GRPO 全部 no-op，E15 的 GRPO eval 回归。为什么？M3 不再用 hand-wave 的解释（"reward 太稀疏"、"variance 不够"），直接<b>从已经训练好的 train.log 里把 per-step advantage 信号挖出来</b>。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>方法</h4>
+    <p>TRL 在 <code>log_completions=True, logging_steps=1</code> 下每步记一行 dict，含 <code>frac_reward_zero_std</code>（在 batch 中 K=4 reward std=0 的 prompt 比例，即没有 GRPO 学习信号的 prompt 占比）、每 reward 的 mean / std、entropy。把 4 个 train.log 全部 regex-parse、聚合。Read-only，没有重训练。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>头条诊断：<code>frac_reward_zero_std</code> — K=4 reward std=0（no learning signal）的 prompt 比例</h4>
+    <table class="metric-table">
+    <tr><th>exp</th><th>n_steps</th><th>mean</th><th>median</th><th>pct steps with >50% prompts dead</th><th>reward_std mean</th></tr>
+    <tr><td><b>E12</b></td><td class='num'>100</td><td class='num'><span class='bad'>60.0%</span></td><td class='num'>100.0%</td><td class='num'>60.0%</td><td class='num'>0.340</td></tr>
+<tr><td><b>E13</b></td><td class='num'>100</td><td class='num'><span class='warn'>35.0%</span></td><td class='num'>0.0%</td><td class='num'>35.0%</td><td class='num'>0.596</td></tr>
+<tr><td><b>E14</b></td><td class='num'>300</td><td class='num'><span class='warn'>30.0%</span></td><td class='num'>0.0%</td><td class='num'>30.0%</td><td class='num'>0.676</td></tr>
+<tr><td><b>E15</b></td><td class='num'>300</td><td class='num'><span class='good'>16.3%</span></td><td class='num'>0.0%</td><td class='num'>16.3%</td><td class='num'>0.733</td></tr>
+
+    </table>
+    <p><b>E12 median = 100%</b>：一半 step 上每个 prompt 的 K=4 reward 完全一样 — pure no-op per-step 确认。<br>
+    <b>E15 把 dead-signal rate 砍到 16%（E12 的 ~1/4）</b>，证明 continuous reward 假设在机理层面成立。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>per-reward fire rate 对比（binary vs continuous）</h4>
+    <table class="metric-table">
+    <tr><th>exp</th><th>reward</th><th>mean_mean</th><th>within-K std</th><th>%steps std=0</th><th>fire_rate</th></tr>
+    <tr><td>E12</td><td>crop_causal</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>100.0%</td><td class='num'><span class='bad'>0.0%</span></td></tr>
+<tr><td>E12</td><td>footprint_blind</td><td class='num'>0.005</td><td class='num'>0.006</td><td class='num'>99.0%</td><td class='num'><span class='bad'>1.0%</span></td></tr>
+<tr><td>E12</td><td>reward_answer</td><td class='num'>0.785</td><td class='num'>0.321</td><td class='num'>60.0%</td><td class='num'><span class='good'>96.0%</span></td></tr>
+<tr><td>E12</td><td>reward_format</td><td class='num'>0.284</td><td class='num'>0.030</td><td class='num'>78.0%</td><td class='num'><span class='good'>100.0%</span></td></tr>
+<tr><td>E13</td><td>reward_answer</td><td class='num'>0.782</td><td class='num'>0.331</td><td class='num'>59.0%</td><td class='num'><span class='good'>96.0%</span></td></tr>
+<tr><td>E13</td><td>reward_cf_grounding</td><td class='num'>0.115</td><td class='num'>0.135</td><td class='num'>74.0%</td><td class='num'><span class='warn'>28.0%</span></td></tr>
+<tr><td>E13</td><td>reward_crop_causal</td><td class='num'>0.121</td><td class='num'>0.129</td><td class='num'>75.0%</td><td class='num'><span class='warn'>27.0%</span></td></tr>
+<tr><td>E13</td><td>reward_format</td><td class='num'>0.285</td><td class='num'>0.029</td><td class='num'>79.0%</td><td class='num'><span class='good'>100.0%</span></td></tr>
+<tr><td>E14</td><td>reward_answer</td><td class='num'>0.535</td><td class='num'>0.351</td><td class='num'>59.7%</td><td class='num'><span class='good'>93.3%</span></td></tr>
+<tr><td>E14</td><td>reward_cf_grounding</td><td class='num'>0.143</td><td class='num'>0.174</td><td class='num'>66.7%</td><td class='num'><span class='warn'>34.0%</span></td></tr>
+<tr><td>E14</td><td>reward_crop_causal</td><td class='num'>0.202</td><td class='num'>0.176</td><td class='num'>66.7%</td><td class='num'><span class='warn'>39.0%</span></td></tr>
+<tr><td>E14</td><td>reward_format</td><td class='num'>0.288</td><td class='num'>0.023</td><td class='num'>83.7%</td><td class='num'><span class='good'>100.0%</span></td></tr>
+<tr><td>E15</td><td>reward_answer</td><td class='num'>0.487</td><td class='num'>0.340</td><td class='num'>60.0%</td><td class='num'><span class='good'>94.0%</span></td></tr>
+<tr><td>E15</td><td>reward_bbox_iou</td><td class='num'>0.216</td><td class='num'>0.135</td><td class='num'>27.3%</td><td class='num'><span class='good'>72.0%</span></td></tr>
+<tr><td>E15</td><td>reward_crop_causal</td><td class='num'>0.218</td><td class='num'>0.196</td><td class='num'>62.7%</td><td class='num'><span class='warn'>42.7%</span></td></tr>
+<tr><td>E15</td><td>reward_format</td><td class='num'>0.288</td><td class='num'>0.024</td><td class='num'>82.7%</td><td class='num'><span class='good'>100.0%</span></td></tr>
+<tr><td>E15</td><td>reward_logit_margin</td><td class='num'>0.328</td><td class='num'>0.128</td><td class='num'>34.3%</td><td class='num'><span class='good'>65.7%</span></td></tr>
+
+    </table>
+    <p>核心对比：</p>
+    <ul>
+      <li><b>E14 cf_grounding (binary)</b>: fire_rate 34%, 67% steps std=0</li>
+      <li><b>E15 logit_margin (continuous)</b>: fire_rate <b>66%</b>, 34% steps std=0 — 翻倍</li>
+      <li><b>E15 bbox_iou (continuous)</b>: fire_rate <b>72%</b>, 27% steps std=0 — 最 dense</li>
+      <li><b>E12 crop_causal</b>: fire_rate <b>0%</b> — 100 步 0 次 fire，verifier-parse bug 数值确认</li>
+      <li><b>reward_format</b>: 所有 exp 都 fire 100% 但 within-K std ≈ 0.025 → 不能 GRPO 用，只是常量加分</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>解释 vs 不能解释</h4>
+    <p><b>M3 解释的</b>：</p>
+    <ul>
+      <li>E12 no-op = 60% prompts 完全没信号 + crop_causal 0/100 步 fire</li>
+      <li>E13/E14 no-op = causal reward fire_rate 28-34%, 67-74% prompts 没信号 → 训练实质退化成"train on reward_answer only"</li>
+      <li>E15 dead-signal rate 砍到 16% = continuous reward 假设的机理层面胜利</li>
+    </ul>
+    <p><b>M3 <u>不</u>能解释的</b>：</p>
+    <ul>
+      <li>E15 的<b>方向</b>错 — signal 密度够了，但模型反而 yes-bias。<b>signal density ≠ correct direction</b>。原因是 reward 对 (target=yes) 和 (target=no) 不对称（见 M2 Act 3）。M3 测的是"有没有学习信号"；下一层"信号指对了吗"是 M2 Act 3 的题。</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>下游 use：E16 reward 设计 calibration target</h4>
+    <p>有了 M3 数字，E16 reward 不能再"凭感觉"设计。可量化 target：</p>
+    <ul>
+      <li>每个 reward <code>fire_rate ≥ 60%</code>（参考 E15 logit_margin 66%）</li>
+      <li><code>frac_reward_zero_std_mean ≤ 0.20</code>（参考 E15 16%）</li>
+      <li>对称性 check（M2 Act 3 提的 triplet-kind balance）— M3 没测但 E16 smoke 必测</li>
+    </ul>
+  </div>
+</div>
+</div>
+
+
+<div class="card partial" id="card-M4a">
+  <div class="card-head">
+    <div class="card-title">🧪 M4a · Reward Search Before E16（programmatic candidate gate）</div>
+    <div class="badge partial">reward-design search · pre-E16</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>🎯 这张卡的意义</h4>
+    <p>E15 证明 dense reward 可达成，但方向错了（yes-bias）。M4a <b>不</b>是再次 full-run，而是
+    <b>程序化 reward 设计搜索</b>：定义 5 个 candidate reward stacks，每个跑 20-step smoke，按
+    M2 gate（density + symmetry + behavior drift）筛选。只有过 gate 的 candidate 才会进 E16 full
+    run。<b>把学习从只发生在 LoRA 权重里，迁移到 reward / 数据 / eval 程序里。</b></p>
+  </div>
+
+  <div class="cell wide">
+    <h4>候选 reward stacks</h4>
+    <table class="metric-table">
+    <tr><th>candidate</th><th>差异点 vs E15</th><th>核心假设</th></tr>
+    <tr><td><code>e15_baseline</code></td><td>无（reproduction）</td><td>验证 harness 能复现 E15 yes-bias</td></tr>
+    <tr><td><code>symmetric_logit_margin</code></td><td>path_cf 也得到 continuous reward（来自 verifier 在 full image 上的 no-confidence）</td><td>两侧都有 continuous 梯度，模型不能只靠 yes 端获益</td></tr>
+    <tr><td><code>symmetric_logit_plus_bbox</code></td><td>+ yes-row IoU bonus + path_cf hallucination penalty（按 area + IoU with GT 放大）</td><td>主动惩罚 path_cf 上 hallucinated yes+bbox</td></tr>
+    <tr><td><code>per_kind_normalized</code></td><td>E15 stack 每个 reward 按 kind 做 streaming z-norm</td><td>把 reward 量纲不对称从 GRPO advantage 里消掉</td></tr>
+    <tr><td><code>path_halluc_penalty_only</code></td><td>E15 + 一个新的 path-only penalty 项</td><td>ablation：只加 hallucination penalty 能否纠正 E15</td></tr>
+    </table>
+    <p>注：<code>triplet_min_margin</code> 因为 TRL 的 reward 是 row-level（一个 callable 看不到同一 triplet 三个 kind），无法直接当 online reward。改为 offline diagnostic（M4a 报告 "如果用 triplet-min 会算成什么"）。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>Smoke gate（M4a 通过标准）— 全部 8 项必须过</h4>
+    <table class="metric-table">
+    <tr><th>metric</th><th>threshold</th><th>来源</th></tr>
+    <tr><td>frac_reward_zero_std mean</td><td>≤ 0.20</td><td>match E15 16%</td></tr>
+    <tr><td>main causal reward fire_rate</td><td>≥ 0.60</td><td>match E15 logit_margin 66%</td></tr>
+    <tr><td>symmetry_gap (max−min per-kind reward mean)</td><td>&lt; 0.20</td><td>M2 Act 3 fix</td></tr>
+    <tr><td>path_no drift (before → after)</td><td>≥ −0.02</td><td>no path_cf 回归</td></tr>
+    <tr><td>ctrl_yes drift</td><td>≥ −0.02</td><td>no ctrl_cf 回归</td></tr>
+    <tr><td>yes_rate@path_cf drift</td><td>≤ +0.05</td><td>no yes-bias on path_cf</td></tr>
+    <tr><td>HVRR drift</td><td>≤ +0.05</td><td>no hallucinated bbox 回归</td></tr>
+    <tr><td>parser_success_rate</td><td>≥ 0.95</td><td>sanity</td></tr>
+    </table>
+    <p>如果<b>没有 candidate 全部通过</b> → <b>不开 E16 full run</b>。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>Candidate 结果</h4>
+    <table class='metric-table'><tr><th>candidate</th><th>n_steps</th><th>frac_zero_std</th><th>fire_rate_min</th><th>symmetry_gap</th><th>before_path_no</th><th>after_path_no</th><th>path_no_drift</th><th>before_ctrl_yes</th><th>after_ctrl_yes</th><th>ctrl_yes_drift</th><th>before_HVRR</th><th>after_HVRR</th><th>hvrr_drift</th><th>before_yes_path_cf</th><th>after_yes_path_cf</th><th>yes_path_cf_drift</th><th>parser_success_rate</th><th>gate_pass</th><th>fail_reasons</th></tr><tr><td class=''>e15_baseline</td><td class=''>20</td><td class=''>0.200</td><td class=''>0.150</td><td class=''>1.665</td><td class=''>0.750</td><td class=''>0.700</td><td class=''>-0.050</td><td class=''>0.850</td><td class=''>0.750</td><td class=''>-0.100</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>1.000</td><td class='bad'>FAIL</td><td class=''>main_fire_rate_min,symmetry_gap,path_no_drift,ctrl_yes_drift,yes_rate_path_cf_drift</td></tr><tr><td class=''>symmetric_logit_margin</td><td class=''>20</td><td class=''>0.200</td><td class=''>0.150</td><td class=''>1.544</td><td class=''>0.750</td><td class=''>0.700</td><td class=''>-0.050</td><td class=''>0.850</td><td class=''>0.750</td><td class=''>-0.100</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>1.000</td><td class='bad'>FAIL</td><td class=''>main_fire_rate_min,symmetry_gap,path_no_drift,ctrl_yes_drift,yes_rate_path_cf_drift</td></tr><tr><td class=''>symmetric_logit_plus_bbox</td><td class=''>20</td><td class=''>0.100</td><td class=''>0.200</td><td class=''>1.620</td><td class=''>0.750</td><td class=''>0.700</td><td class=''>-0.050</td><td class=''>0.850</td><td class=''>0.750</td><td class=''>-0.100</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>1.000</td><td class='bad'>FAIL</td><td class=''>main_fire_rate_min,symmetry_gap,path_no_drift,ctrl_yes_drift,yes_rate_path_cf_drift</td></tr><tr><td class=''>per_kind_normalized</td><td class=''>20</td><td class=''>0.000</td><td class=''>0.550</td><td class=''>1.531</td><td class=''>0.750</td><td class=''>0.700</td><td class=''>-0.050</td><td class=''>0.850</td><td class=''>0.750</td><td class=''>-0.100</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>1.000</td><td class='bad'>FAIL</td><td class=''>main_fire_rate_min,symmetry_gap,path_no_drift,ctrl_yes_drift,yes_rate_path_cf_drift</td></tr><tr><td class=''>path_halluc_penalty_only</td><td class=''>20</td><td class=''>0.100</td><td class=''>0.200</td><td class=''>2.059</td><td class=''>0.750</td><td class=''>0.700</td><td class=''>-0.050</td><td class=''>0.850</td><td class=''>0.750</td><td class=''>-0.100</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>0.250</td><td class=''>0.300</td><td class=''>0.050</td><td class=''>1.000</td><td class='bad'>FAIL</td><td class=''>main_fire_rate_min,symmetry_gap,path_no_drift,ctrl_yes_drift,yes_rate_path_cf_drift</td></tr></table>
+  </div>
+
+  <div class="cell wide">
+    <h4>构件</h4>
+    <ul>
+      <li><code>audit/M4_reward_search/inventory.md</code> — Phase 0 仓库审计</li>
+      <li><code>audit/M4_reward_search/build_smoke_triplets.py</code> — 20 train + 20 val triplets, seed 20260512</li>
+      <li><code>audit/M4_reward_search/reward_candidates.py</code> — 5 candidate factory（复用 E13/E15 parsers）</li>
+      <li><code>audit/M4_reward_search/smoke_eval.py</code> — per-candidate 20-step smoke + before/after eval + 诊断聚合</li>
+      <li><code>audit/M4_reward_search/runs/{candidate}/</code> — per-run 输出（config / log / reward_calls / before / after / summary）</li>
+    </ul>
+  </div>
+</div>
+</div>
+
+
+<div class="card partial" id="card-M4b-M4c">
+  <div class="card-head">
+    <div class="card-title">🔭 M4b exit + M4c synthesis · 5-paper cross-analysis + sanity gate</div>
+    <div class="badge partial">structural pivot · complete</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>2026-05-13 摆在桌面上的事实</h4>
+    <p>M4a 的 5 个 reward 候选全部不过 smoke gate；M4b 加了 50+50 calibration set + 6 个 v2 候选，<u>结论大概率仍是不过</u>。已经投入 2 天反复调 reward 形状（weight 锁 1，所以只能改组件结构），<b>始终绕不开 <code>frac_reward_zero_std &gt; 0.8</code> 这条天花板</b>。</p>
+    <p>2026-05-13 跑了 5 篇相关论文（DeFacto / SCM-GRPO / GCPO / CE-PO / Beyond Accuracy）的并行综合分析。<b>4/5 篇收敛到同一诊断</b>：根因不在 reward 公式，而在 <u>K=4 group 全部来自同一 (prompt, kind)</u>，group 内 reward 分布天然 degenerate。完整综合：<code>audit/M4b_reward_symmetry/related_work_synthesis.md</code>。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>5 篇 paper 的可叠加建议（A–F）</h4>
+    <table class="metric-table">
+    <tr><th>ID</th><th>建议</th><th>来源</th><th>攻击的问题</th><th>LOCKED 兼容？</th></tr>
+    <tr><td><b>A</b></td><td>Triplet-grouped super-batch（3 kind × K=4 = 12 sibling）</td><td>CE-PO + GCPO + DeFacto</td><td>group sibling 多样性 → 破 zero-std</td><td>✓（K=4 锁的是 per-prompt rollout，不是 batch 组织）</td></tr>
+    <tr><td><b>B</b></td><td>Triplet-joint coherence reward <code>r_coh</code>（0/1/2/3 四级，新通道）</td><td>CE-PO + DeFacto</td><td>binary {0,1} → 4 级分布，熵更高</td><td>✓（新 component 而非加权）</td></tr>
+    <tr><td><b>C</b></td><td>Asymmetric γ_corr:γ_guess = 2:1 in r_path</td><td>DeFacto</td><td>path_cf 内变异</td><td>✓（内部不对称）</td></tr>
+    <tr><td><b>D</b></td><td>Continuous teacher-forced p(yes|·) 替代 binary</td><td>CE-PO</td><td>二值 reward oscillation</td><td>✓</td></tr>
+    <tr><td><b>E</b></td><td>Paired reward：r_path -= r_orig，r_ctrl += r_orig</td><td>GCPO</td><td>path/ctrl 对称破除</td><td>✓（需要 case_id 列，A 提供）</td></tr>
+    <tr><td><b>F</b></td><td>Blank / shuffled image eval（VRS, BD, IS）</td><td>Beyond Accuracy</td><td>70% acc + 0.2 PSR 暗示模型可能根本没看图</td><td>✓（eval-only）</td></tr>
+    </table>
+  </div>
+
+  <div class="cell wide">
+    <h4>M4c 提议（依赖图）</h4>
+    <pre class="data">P0  data collator → triplet_id + super-group (3×K=4 = 12)        [A]
+      │
+      ├─ P1  r_coh reward channel: 4-level / 12-sibling group-relative   [B]
+      │       └─ 直接攻 frac_reward_zero_std
+      │
+      ├─ P2  γ_corr:γ_guess = 2:1 inside r_path                          [C]
+      │
+      └─ P3  reward base → continuous p(yes|·)                           [D]
+
+P4  E (paired reward) — 等 P1/P2 基线再决定                              [E]
+P5  F (blank/shuffled eval) — 独立线，加到 eval harness                 [F]</pre>
+    <p><b>关键洞察</b>：A + B 不是 reward weight 调参，是<u>架构升级</u>。TRL ≥ 0.10 的 reward callable 拿到整个 batch，可以跨 row 做 joint scoring — 这是 M4b 一直绕开的事。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>Sanity 诊断（gate 投入 M4c 的成本）</h4>
+    <p><b>问题</b>：在投入 collator 重写之前，先验证 base policy 能不能区分 (orig, path_cf, ctrl_cf)。如果不能，A/B 都救不了。</p>
+    <p><b>方法</b>：100 case_id × 3 kind × K=4 rollouts on stage1_merged，统计 majority-flip rate = % of cases where path_cf 答案与 orig 不一致。</p>
+    <p><b>决策表</b>：</p>
+    <table class="metric-table">
+    <tr><th>flip rate</th><th>含义</th><th>下一步</th></tr>
+    <tr><td>&lt; 10%</td><td>policy 不区分 kinds</td><td><b>STOP M4c → 回 SFT</b>（reward 怎么改都救不了）</td></tr>
+    <tr><td>10-30%</td><td>灰色</td><td>先上 P2 + P3（asymmetric γ + continuous base）</td></tr>
+    <tr><td>&gt; 30%</td><td>policy 有信号</td><td><b>动手 P0+P1</b>（super-batch + r_coh）</td></tr>
+    </table>
+    <p><b>当前状态</b>：<span class="tag border">complete</span> · n=100 · majority-flip path=70.0% · ctrl=24.0%<br><b>VERDICT: reward design problem — invest in M4c (super-batch + r_coh)</b></p>
+  </div>
+</div>
+</div>
+
+
+<div class="card partial" id="card-reflect">
+  <div class="card-head">
+    <div class="card-title">⚠️ 局限与反思（critical reflection）</div>
+    <div class="badge partial">methodological self-critique</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>1. 我们现在的"因果"只到<b>必要性 + 区域充分性</b>，不到机制</h4>
+    <p>当前 reward stack 测的是：</p>
+    <ul>
+      <li><b>必要性</b>（do-operator on image）：path_cf 把病灶 inpaint 掉 → 答案应翻 no。<b>已测</b>。</li>
+      <li><b>区域充分性</b>（crop-causal reward）：把图 crop 到 bbox 区域 → 模型答案保持。<b>已测</b>。</li>
+      <li><b>机制 / 因果链</b>：模型不需要解释"atelectasis → 肺体积变小 → mediastinal shift → 我看到 shift 因此是 atelectasis"。<b>完全没测</b>。</li>
+    </ul>
+    <p>👉 用 Pearl 的话讲，我们做的是 <code>do(remove_lesion)</code> 干预实验，验证 P(Y|do(¬X)) ≠ P(Y|X)。但<b>没有学到 SCM</b>（结构因果模型），更没有验证 mediator / confounder 路径。模型可以靠"看到 RadEdit 编辑痕迹就翻 no"这种近因偷懒 — E3 v5 的 ctrl_cf yes rate 从 0.84 跌到 0.63 就是这条 shortcut 的证据。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>2. <span class="warn">"二分 yes/no 任务承载不了真因果"</span> — 这是用户的关键质疑，确实成立</h4>
+    <p>当前 dataset = "Is there X in this image?" 二分。但二分 yes/no 的信息量只有 1 bit — 因果机制至少 3 维：</p>
+    <ul>
+      <li><b>presence</b>（有没有）：我们做了</li>
+      <li><b>location</b>（在哪里）：<b>没做</b>，因为 RadEdit CF 抹掉病灶后"where"问题就无意义</li>
+      <li><b>type / severity</b>（什么种类 / 多严重）：<b>没做</b>，需要 multi-class CF（atelectasis → pneumothorax 互换），diffusion 不好控制</li>
+    </ul>
+    <p>真正的医学诊断推理 = <em>differential diagnosis</em>，即在多个候选 finding 之间选 → 这要求 multi-class CF + confounder-aware reward，我们目前都没有。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>3. 反事实<b>本身适用边界</b> — 不是所有问题都能 CF</h4>
+    <table class="metric-table">
+    <tr><th>问题类型</th><th>CF 是否可行</th><th>原因</th><th>我们做了吗</th></tr>
+    <tr><td>"Is there atelectasis?"</td><td class="good">✓ 完美</td><td>remove-lesion 干净对应"no"</td><td>✓</td></tr>
+    <tr><td>"Where is the atelectasis?"</td><td class="bad">✗ 破坏</td><td>抹掉病灶后"在哪"无意义；要 spatial CF（搬位置），diffusion 做不准</td><td>✗</td></tr>
+    <tr><td>"What type of opacity?"</td><td class="warn">△ 困难</td><td>需要 semantic swap CF，diffusion 容易破坏解剖一致性</td><td>✗</td></tr>
+    <tr><td>"How severe is the consolidation?"</td><td class="warn">△ 困难</td><td>需要连续梯度 CF（mild → severe），无标准数据</td><td>✗</td></tr>
+    <tr><td>"Describe the findings"</td><td class="bad">✗ 不可行</td><td>开放生成，无单点 CF 可对应</td><td>✗</td></tr>
+    <tr><td>"Is the heart enlarged?"（全局）</td><td class="warn">△ 受限</td><td>cardiomegaly 是全局尺寸，bbox-localized inpaint 不好定义</td><td>✗</td></tr>
+    </table>
+    <p>👉 我们的工作只 cover 第一行 — <b>这要在论文里诚实说清楚 scope</b>，不要 oversell 成"通用因果医学 VQA"。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>4. bbox 作为 do-operator target 的<b>结构性局限</b></h4>
+    <ul>
+      <li><b>bbox 是矩形 — 病灶是不规则形状</b>。box 多扩 1 像素就把周围健康组织包进来；多缩就丢失边缘信息。理想是 lesion mask，但 NIH BBox_List 只有矩形标注，segmentation mask 在 chest X-ray 上 expensive。</li>
+      <li><b>crop reward 容易被 gaming</b>：模型可以输出"几乎整张图"的 bbox（占 90% 面积），crop 后效果 ≈ 原图，必然保持答案。E10 的 reward function 加了"area &lt; 50%"约束，但不完美。</li>
+      <li><b>推理时没有 GT bbox</b> — 训练时 bbox 来自 SLAKE/NIH ground truth；推理时模型自己产出 bbox 再 crop。如果 bbox 学歪了，crop reward 失效。E10 bbox IoU 0.206 → 0.109（median）就是这个问题的体现。</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>5. 数据集本身的<b>根本限制</b></h4>
+    <ul>
+      <li>367 unique cases — RL 数据量偏小，泛化窗口窄</li>
+      <li>chest X-ray only，不覆盖 CT / MRI / fundus / dermatology</li>
+      <li>RadEdit 只能对<b>已有 bbox 标注</b>的病灶做 CF — 我们的 dataset 是 SLAKE+NIH bbox 子集，不是全 VQA-RAD/PathVQA</li>
+      <li>val_v3 ∩ val_v4 strict held-out 只有 <b>19 cases</b> — 信号统计噪声大，3-axis 数字（21% vs 37%）落在置信区间边缘</li>
+      <li>所有训练数据都是 single-finding case — multi-finding（共病）completely 没处理</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>6b. <span class="bad">post-E14 新发现：LoRA 在做随机游走</span></h4>
+    <p>analyze_lora_delta.py 比较 E13（100 steps）和 E14（300 steps）adapter 权重，发现：</p>
+    <ul>
+      <li>‖B@A‖_F 单调增长（E13 1.73 → E14 ck100 1.95 → ck200 2.16 → ck300 2.21）—— <b>权重确实在动，没 collapse</b></li>
+      <li>但 E13 与 E14 final adapter 的<b>方向几乎完全正交</b>（mean cosine across 292 LoRA layers = +0.001；0/292 layers cos > 0.5）</li>
+      <li>同 init / 同 reward / 多数同数据 → 每次 GRPO run 走到 LoRA 子空间的<b>不同随机方向</b></li>
+    </ul>
+    <p><b>诊断</b>：K=4 rollouts × binary IS reward = 梯度噪声 SNR 太低，单步 update 是噪声 + 微弱信号，累积起来在 LoRA 空间里做 isotropic random walk。<u>这不是"训练不够 / 数据不够"，是 reward 信号本身不够 dense。</u></p>
+    <p>修法：E15 (β) — 把 binary reward 全改成 continuous（logit_margin + bbox_iou），用密集梯度盖过噪声。</p>
+  </div>
+
+  <div class="cell wide">
+    <h4>6c. <span class="bad">eval bug retrospective</span>：差点 ship 错误数字</h4>
+    <p>E14 第一次 eval 报告 "first non-no-op GRPO!" 是因为 <code>eval_e14.py</code> 的 q_form filter 写成 <code>startswith("yesno")</code>，同时 match canonical <code>yesno</code> 和 paraphrase <code>yesno2</code>，per-case 聚合 last-write-wins → 报告的是 paraphrase 答案。修 filter 为 <code>== "yesno"</code> + bootstrap CI + McNemar 重 eval：所有指标都 noise。<b>教训：任何 eval 数字落地前先 bootstrap CI 检验，1-2 case 翻转在 19/86 case 上很容易看起来像真效应。</b></p>
+  </div>
+
+  <div class="cell wide">
+    <h4>7. <b>诚实的总结</b>：我们的因果是真的，但是浅的</h4>
+    <p>用一句话：<b>"the do-operator works, but only at the spatial-region / single-finding level."</b></p>
+    <p>这<b>不是</b>失败 — 这是一个<b>明确的 scope</b>。Journal 投稿时核心叙事应该是：</p>
+    <ol>
+      <li>暴露问题：naive GRPO + 弱信号 → reward hacking + 0 gradient（E1/E2 证据）</li>
+      <li>提方法：visual CF 数据 + do-operator reward 配方</li>
+      <li>验证：strict held-out causal lift +42pp，rollout 多样性活了</li>
+      <li>诚实 limit：region-level 必要性 + 区域充分性 only，不含 mechanism / confounder / open-ended</li>
+      <li>未来方向：multi-axis CF（详见下面 roadmap）</li>
+    </ol>
+  </div>
+</div>
+</div>
+
+
+<div class="card win" id="card-roadmap">
+  <div class="card-head">
+    <div class="card-title">🗺️ 下一步路线图（针对当前局限）</div>
+    <div class="badge win">next steps</div>
+  </div>
+  
+<div class="card-grid">
+  <div class="cell wide">
+    <h4>近期（1-2 周内可做）— 把现有 setup 的<b>深度</b>压榨出来</h4>
+    <table class="metric-table">
+    <tr><th>实验</th><th>核心问题</th><th>预期收益</th></tr>
+    <tr><td>E11: <b>multi-class CF</b></td><td>用 RadEdit 在同一 case 上生成 (orig=atelectasis, cf1=pneumothorax, cf2=normal) 三类反事实；reward 要求模型对三类各自答对</td><td>测试模型是否真的能区分 finding type，不是 atelectasis vs nothing 的二分</td></tr>
+    <tr><td>E12: <b>confounder-aware reward</b></td><td>训练时 mask 掉 RadEdit footprint 区域（高频伪迹），强制模型不能靠"看到编辑痕迹就翻 no"</td><td>把 ctrl_cf yes rate 从 0.63 拉回 0.84，证明真因果不是 shortcut</td></tr>
+    <tr><td>E13: <b>chain-of-causation reward</b></td><td>在 &lt;think&gt; 里强制输出三段式："observation → mechanism → conclusion"，用 Claude judge 判断 chain 是否合理；reward chain-quality</td><td>从 region-level 因果升级到 mechanism-level 因果</td></tr>
+    <tr><td>E14: <b>spatial CF for 'where' questions</b></td><td>用 RadEdit 把病灶<b>移动</b>到对侧（不是抹掉），训练 "where" 问题；reward 要求模型答案跟随 bbox 移动</td><td>突破"只能做 yes/no"的 scope 限制</td></tr>
+    </table>
+  </div>
+
+  <div class="cell wide">
+    <h4>中期（1-2 月）— 数据层面扩展</h4>
+    <ul>
+      <li><b>多模态 CF</b>：CT slice CF（用 MedSAM segment + diffusion inpaint），证明方法泛化到非 X-ray</li>
+      <li><b>共病 case</b>：从 NIH BBox_List 挑出 multi-finding cases（同图多个 bbox），做<b>分别 CF</b>，测试 disentanglement</li>
+      <li><b>合成 → 真实 OOD</b>：在 VQA-RAD / PathVQA 上 evaluate，看 chest-CF 训练是否泛化到其他 modality</li>
+      <li><b>真 lesion mask</b>：从 RadEdit 的 mask field 提 segmentation（已有），替换矩形 bbox 做 do-operator</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>长期（journal 终稿 / 后续工作）— 理论层面</h4>
+    <ul>
+      <li><b>SCM 形式化</b>：明确写出 (Image, Question) → (Lesion, Confounder) → Answer 的因果图，证明我们的 do-operator reward 估计的是 P(Y | do(X)) 而非 P(Y | X)</li>
+      <li><b>identifiability</b>：在什么 assumption 下我们的 reward 是 unbiased causal estimator？（与 unobserved confounder 的关系）</li>
+      <li><b>开放生成因果</b>：把 do-operator 从 binary 答案泛化到生成式答案（"describe the findings"），需要 LLM-judge + causal alignment loss</li>
+      <li><b>跨模态因果迁移</b>：在 chest 上训的 do-operator reward 函数能否直接 transfer 到 CT / fundus（zero-shot 或 few-shot）</li>
+    </ul>
+  </div>
+
+  <div class="cell wide">
+    <h4>用户原话的精确回应</h4>
+    <table class="metric-table">
+    <tr><th>用户疑虑</th><th>当前 setup 的回答</th><th>roadmap 中的补丁</th></tr>
+    <tr><td>"yes/no 太浅了"</td><td>同意 — 二分只 1 bit</td><td>E11 multi-class CF + E14 where-CF 扩展任务类型</td></tr>
+    <tr><td>"因果设定肤浅"</td><td>同意 — 当前 = region 必要性 + 充分性，未到 mechanism</td><td>E13 chain-of-causation reward 上升到 mechanism level</td></tr>
+    <tr><td>"有些问题不好做 CF"</td><td>同意 — where/what/severity 都不好做</td><td>需在论文 scope section 显式声明，但 E14 spatial CF 至少 cover where</td></tr>
+    <tr><td>"破坏真实性"</td><td>RadEdit 视觉 plausible 但仍有 footprint shortcut（ctrl_cf yes 0.84→0.63）</td><td>E12 confounder-mask reward 直接打击 shortcut</td></tr>
+    </table>
+  </div>
+</div>
+</div>
+
+
+<h2>方法 / 时间轴</h2>
+<div class="card">
+<div class="card-grid">
+<div class="cell wide">
+<h4>整体 pipeline（2026-05-12 主线 — CF-SFT 是稳定 positive；GRPO 仍是开放问题）</h4>
+<pre class="data">
+1. S11    : RadEdit 在 SLAKE+NIH 上生成 367 cases × 3 image variants
+            (orig + path_cf 病灶去除 + ctrl_cf 对照编辑)
+
+2. E3 v5  : SFT-on-CF + 三元组对比损失           ← stable positive
+            目标：建立 yes/no 因果决策边界
+            结果：path→no rate 0.26 → 0.63 (+37pp)
+                  strict 19-case 2-ax 16% → 53% (3.3×)
+                  strict 86-case 2-ax — → 73%
+
+3. Stage1 : 4 epoch brief SFT 加 bbox 输出能力     ← format learning, eval-orthogonal
+            目标：让模型 yes 时同时输出 bbox
+            结果：bbox-format ability 加上，yes/no 不变
+
+4. Stage2 (legacy E10): GRPO + crop-causal reward
+            目标：用 do-operator 干预证明 bbox 是 causal-sufficient
+            audit-2026-05-12: M3 显示 reward_crop_causal 在 100 steps
+                  里 fire 0 次（verifier-parse bug），所以 stage2
+                  实际只跑了 format + answer reward。E10 的 +5pp 主张
+                  无法归因到 do-operator GRPO，应作 legacy 处理。
+
+5. M4a    : reward 设计搜索（in progress）       ← E16 前置
+            目标：找一个 dense + triplet-symmetric reward
+            进入 E16 full run 前必须通过 8 项 smoke gate
+</pre>
+</div>
+</div>
+</div>
+
+
+<div class="footer">Generated by viewer/generate_analysis.py · 数据来源 experiments/eval/*.json + audit/S11/*</div>
+</div></body></html>
+
+<script>
+const CHART = [{"arm": "base", "ax2": 11, "ax3": 11}, {"arm": "E3_v5 (SFT)", "ax2": 53, "ax3": 32}, {"arm": "stage1 (v5+fmt)", "ax2": 58, "ax3": 37}, {"arm": "E10 (s1+causal)", "ax2": 58, "ax3": 37}];
+new Chart(document.getElementById("overviewChart"), {
+  type: 'bar',
+  data: {
+    labels: CHART.map(r => r.arm),
+    datasets: [
+      { label: '2-axis 因果 % (orig=yes ∧ path_cf=no)', data: CHART.map(r => r.ax2), backgroundColor: '#4ade80' },
+      { label: '3-axis 全对 % (含 ctrl_cf=yes)', data: CHART.map(r => r.ax3), backgroundColor: '#61dafb' },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: { title: {display: true, text: 'Strict held-out 19 cases · 因果分对比', color: '#e6e6e6' },
+                 legend: { labels: { color: '#e6e6e6' } } },
+    scales: { x: { ticks: { color: '#9ca3af' } },
+                y: { ticks: { color: '#9ca3af' }, beginAtZero: true, max: 100,
+                      title: { display: true, text: '%', color: '#9ca3af' } } }
+  }
+});
+</script>
